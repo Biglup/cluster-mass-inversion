@@ -30,7 +30,7 @@ builder.set_source('cmi._native',
                    include_dirs=[str(LIB / 'include')],
                    sources=[
                        os.path.relpath(LIB / 'src' / name, HERE)
-                       for name in ['prepare.c', 'model.c', 'sample.c']
+                       for name in ['prepare.c', 'model.c', 'sample.c', 'cosmology.c']
                    ],
                    libraries=['m'],
                    extra_compile_args=['-std=c11', '-ffp-contract=off'])

@@ -54,6 +54,15 @@ int projected(int n, int flags);
  */
 int solve(int flags, uint32_t seed, int stream, int thin);
 
+/**
+ * \brief Write comoving distance, angular diameter distance and critical density to the output.
+ */
+int distances(double z, double omega_m);
+/**
+ * \brief Read count redshifts then count weights and write the calibration to the output.
+ */
+int calibrate(double lens, int count, double omega_m, double reference);
+
 #ifdef __cplusplus
 }
 #endif /* __cplusplus */

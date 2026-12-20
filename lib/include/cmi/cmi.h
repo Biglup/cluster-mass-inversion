@@ -21,6 +21,7 @@
 
 /* INCLUDES *********************************************************************/
 
+#include <cmi/cosmology.h>
 #include <cmi/simple/simple.h>
 
 #endif // BIGLUP_LABS_LIB_INCLUDE_CMI_CMI_H

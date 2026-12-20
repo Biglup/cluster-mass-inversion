@@ -19,6 +19,8 @@ export interface Profile {
 interface Core {
   memory: WebAssembly.Memory;
   input_buffer(): number;
+  distances(z: number, omegaM: number): number;
+  calibrate(lens: number, count: number, omegaM: number, reference: number): number;
   draw_buffer(): number;
   parameter_buffer(): number;
   prepare(length: number): number;
@@ -102,8 +104,8 @@ function encode(d: Profile): number[] {
   return data;
 }
 
-async function prepare(profile: Profile) {
-  const input = encode(profile);
+/** Instantiate the C library with independent input and output buffers. */
+async function instantiate(): Promise<Core> {
   const bytes = Uint8Array.from(atob(wasm), (c) => c.charCodeAt(0));
   const { log, pow, exp, expm1, atan2, hypot, cos } = Math;
   const instance = await WebAssembly.instantiate(bytes, {
@@ -117,7 +119,67 @@ async function prepare(profile: Profile) {
       cmi_cos: cos,
     },
   });
-  const lib = instance.instance.exports as unknown as Core;
+  return instance.instance.exports as unknown as Core;
+}
+
+/** Both distances are in Mpc/h. Critical density is in 1e14 h^2 solar masses per cubic Mpc. */
+export interface Distances {
+  comoving: number;
+  angular_diameter: number;
+  rho_critical: number;
+}
+
+/** Source moments and critical surface density in 1e14 h solar masses per square Mpc. */
+export interface Calibration {
+  sigma_critical: number;
+  beta_reference: number;
+  beta: number;
+  beta2: number;
+  w: number;
+  w2: number;
+  fg: number;
+}
+
+/** Evaluate flat matter and Lambda geometry at a redshift between 0 and 20000. */
+export async function distances(z: number, omegaM = 0.3089): Promise<Distances> {
+  if (![z, omegaM].every(Number.isFinite)) throw new RangeError('Invalid cosmology');
+  const lib = await instantiate();
+  check(lib.distances(z, omegaM));
+  const [comoving, angular_diameter, rho_critical] = new Float64Array(
+    lib.memory.buffer, lib.draw_buffer(), 3,
+  );
+  return { comoving, angular_diameter, rho_critical };
+}
+
+/** Average up to 4096 weighted bins including foregrounds. The reference is a finite source plane. */
+export async function calibrate(
+  lens: number,
+  redshifts: number[],
+  weights: number[],
+  omegaM = 0.3089,
+  reference = 20000,
+): Promise<Calibration> {
+  const count = redshifts.length;
+  if (!count || count > 4096 || count !== weights.length) {
+    throw new RangeError('Check source population dimensions');
+  }
+  const input = [...redshifts, ...weights];
+  if (![lens, omegaM, reference, ...input].every(Number.isFinite)) {
+    throw new RangeError('Invalid lens or source population');
+  }
+  const lib = await instantiate();
+  new Float64Array(lib.memory.buffer, lib.input_buffer(), input.length).set(input);
+  check(lib.calibrate(lens, count, omegaM, reference));
+  const [sigma_critical, beta_reference, beta, beta2, w, w2, fg] = new Float64Array(
+    lib.memory.buffer, lib.draw_buffer(), 7,
+  );
+  return { sigma_critical, beta_reference, beta, beta2, w, w2, fg };
+}
+
+/** Expand one calibrated profile in its own instance. */
+async function prepare(profile: Profile) {
+  const input = encode(profile);
+  const lib = await instantiate();
   new Float64Array(lib.memory.buffer, lib.input_buffer(), input.length).set(input);
   check(lib.prepare(input.length));
   const [k, ns, nv] = input;

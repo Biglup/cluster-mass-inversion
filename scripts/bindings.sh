@@ -12,6 +12,9 @@ mkdir -p "$base"/{python,npm,consumer/bindings/typescript/tests}
 python3 -m pip wheel --no-index --no-deps --no-build-isolation --wheel-dir "$base/wheels" "$base"/python/*.tar.gz
 python3 -m pip install --no-index --no-deps --target "$base/site" "$base"/wheels/*.whl
 PYTHONPATH="$base/site" python3 bindings/python/tests/conformance.py
+PYTHONPATH="$base/site" python3 bindings/python/tests/cosmology.py
+PYTHONPATH="$base/site" python3 bindings/python/tests/halo.py
+PYTHONPATH="$base/site" python3 bindings/python/tests/reference_data.py
 PYTHONPATH="$base/site" python3 bindings/python/examples/predict.py
 (
   cd bindings/typescript
