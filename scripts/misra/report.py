@@ -46,6 +46,7 @@ def load_catalogue(path):
 
 
 def render(args):
+    """Show the verified scan and its complete file inventory before the rule catalogue."""
     version, files = load_scan(args.analysis)
     groups = load_catalogue(args.catalogue)
     if not re.fullmatch(r'[0-9a-f]{40}', args.commit) or not args.run.isdecimal():
@@ -54,6 +55,13 @@ def render(args):
     pdf = Canvas(str(args.output), pagesize=(612, 792), pageCompression=1)
     pdf.setTitle('Cluster Mass Inversion | MISRA C:2012 automated scan')
     pdf.setAuthor('Biglup Labs')
+    columns = 1
+    if len(files) > 5 and all(pdf.stringWidth(path, 'Courier', 11) <= 206 for path in files):
+        columns = 2
+    first = 5 * columns
+    capacity = 19 * columns
+    continuations = range(first, len(files), capacity)
+    pages = 2 + len(continuations)
 
     def label(x, y, value, size=11, color=INK, face='Helvetica'):
         if pdf.stringWidth(value, face, size) + x > 576:
@@ -76,7 +84,19 @@ def render(args):
         label(42, 44, 'GitHub Actions run ' + args.run, 10, TEAL, 'Helvetica-Bold')
         pdf.linkURL(url, (42, 39, 260, 58), relative=0)
         label(325, 44, 'Commit ' + args.commit[:12], 10, MUTED, 'Courier')
-        label(539, 44, f'{number} / 2', 10, MUTED)
+        counter = f'{number} / {pages}'
+        label(558 - pdf.stringWidth(counter, 'Helvetica', 10), 44, counter, 10, MUTED)
+
+    def inventory(start, count, top):
+        """Read across each row and continue the file numbering across pages."""
+        for i, path in enumerate(files[start:start + count]):
+            row, column = divmod(i, columns)
+            x = 54 + 264 * column
+            y = top - 29 * row
+            if column == 0:
+                block(y - 8, 27, PAPER)
+            label(x, y, f'{start + i + 1:02d}', 10, MUTED, 'Courier')
+            label(x + 34, y, path, 11, INK, 'Courier')
 
     page(1, 'Automated scan results')
     block(549, 94, PALE)
@@ -88,13 +108,7 @@ def render(args):
     label(42, 485, 'The control fixture triggered rule 8.4 as expected. The production scan then finished')
     label(42, 468, 'with an empty diagnostic log. The recorded inventory matches the source files below.')
     label(42, 427, 'Files analyzed', 15, INK, 'Helvetica-Bold')
-    for i, path in enumerate(files):
-        y = 390 - 29 * i
-        if y < 270:
-            raise ValueError('Expand the report layout for additional source files')
-        block(y - 8, 27, PAPER)
-        label(54, y, f'{i+1:02d}', 10, MUTED, 'Courier')
-        label(88, y, path, 11, INK, 'Courier')
+    inventory(0, first, 390)
     label(42, 239, 'Scope and limitations', 15, INK, 'Helvetica-Bold')
     label(42, 214, 'The community add-on checks a subset of MISRA guidelines. A clean log cannot establish')
     label(42, 197, 'coverage for each rule, resolve manual directives or support a full compliance declaration.')
@@ -103,7 +117,12 @@ def render(args):
     label(42, 110, args.commit, 11, INK, 'Courier')
     pdf.showPage()
 
-    page(2, 'Rule catalogue')
+    for number, start in enumerate(continuations, 2):
+        page(number, 'Files analyzed (continued)')
+        inventory(start, capacity, 628)
+        pdf.showPage()
+
+    page(pages, 'Rule catalogue')
     label(42, 628, f'The configured catalogue contains {sum(map(len, groups.values()))} rule identifiers.', 13, INK, 'Helvetica-Bold')
     label(42, 604, 'These categories describe the reference inventory. The scanner does not provide')
     label(42, 587, 'per-rule execution evidence. No individual rule is assigned a pass or fail here.')
