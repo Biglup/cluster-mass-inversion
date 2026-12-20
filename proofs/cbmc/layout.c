@@ -13,7 +13,7 @@ main(void)
   if (valid)
   {
     const int w = k - 1 - s;
-    assert(w >= 1 && x.data == s + 2 * w + v && x.data <= MAX_D);
+    assert(w >= 1 && x.data == s + 2 * w + v && x.data <= MAX_OBSERVATIONS);
     assert(x.offset == 5 + k + 8 + 2 * x.data);
     assert(x.offset + v < x.size);
     assert(x.size == x.offset + 2 * v * (k + 101));

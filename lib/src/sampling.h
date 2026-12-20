@@ -24,30 +24,40 @@
 #include "layout.h"
 #include <stdint.h>
 
-/* FUNCTIONS ********************************************************************/
+/* CONSTANTS ********************************************************************/
+
+/**
+ * \brief Sampling controls expressed in streams and sweeps per retained draw.
+ */
+enum
+{
+  STREAM_COUNT = 4,
+  MAX_THIN = 128,
+  WARMUP_DRAWS = 300
+};
+
+/* INLINE FUNCTIONS *************************************************************/
 
 /**
  * \brief Advance the xorshift state for simulation only.
  */
-
 static inline uint32_t
 cmi_next(uint32_t state)
 {
-  uint32_t v = state;
-  v ^= v << 13U;
-  v ^= v >> 17U;
-  v ^= v << 5U;
-  return v;
+  uint32_t next = state;
+  next ^= next << 13U;
+  next ^= next >> 17U;
+  next ^= next << 5U;
+  return next;
 }
 
 /**
  * \brief Return minus one for a skipped sweep, otherwise a zero-based retained row index.
  */
-
 static inline int
 cmi_retained(int step, int thin)
 {
-  const int burn = thin * 300;
+  const int burn = thin * WARMUP_DRAWS;
   int index = -1;
   if ((step >= burn) && (((step - burn) % thin) == 0))
   {

@@ -1,6 +1,6 @@
 /**
  * \file grid.h
- * \brief Gauss–Legendre workspace and radial response grid.
+ * \brief Gauss-Legendre workspace and radial response grid.
  *
  * \cond LICENSE
  * SPDX-License-Identifier: Apache-2.0
@@ -33,11 +33,11 @@ enum
   /**
    * \brief Nodes per integration segment.
    */
-  ORDER = 40,
+  QUADRATURE_ORDER = 40,
   /**
    * \brief Maximum number of response coefficients per radius.
    */
-  STRIDE = MAX_K + NQ
+  MAX_RESPONSE_WIDTH = MAX_BINS + SLOPE_NODES
 };
 
 /* TYPES ************************************************************************/
@@ -50,27 +50,27 @@ typedef struct
     /**
      * \brief Quadrature nodes mapped to the unit interval.
      */
-    double s[ORDER];
+    double nodes[QUADRATURE_ORDER];
 
     /**
      * \brief Weights on the original interval from minus one to one.
      */
-    double w[ORDER];
+    double weights[QUADRATURE_ORDER];
 
     /**
      * \brief Borrowed outer radii in increasing physical Mpc/h.
      */
-    const double* edge;
+    const double* edges;
 
     /**
      * \brief Number of convergence bins.
      */
-    int k;
+    int bins;
 
     /**
      * \brief Critical density in units of 10^14 h solar masses per square Mpc.
      */
-    double sigma;
+    double critical_density;
 } cmi_grid_t;
 
 #endif // BIGLUP_LABS_LIB_SRC_GRID_H

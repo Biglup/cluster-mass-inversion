@@ -52,21 +52,34 @@ typedef struct
     int width;
 } cmi_layout_t;
 
-/* FUNCTIONS ********************************************************************/
+/* INLINE FUNCTIONS *************************************************************/
 
 /**
- * \brief Validate counts before multiplying dimensions. Leave out unchanged on failure.
+ * \brief Count the weak annuli after removing the disk and strong annuli.
+ */
+static inline int
+cmi_weak_bins(int bins, int apertures)
+{
+  return bins - 1 - apertures;
+}
+
+/**
+ * \brief Validate counts before multiplying dimensions. Leave layout unchanged on failure.
  */
 static inline bool
-cmi_layout(int k, int ns, int nv, cmi_layout_t* out)
+cmi_layout(int bins, int apertures, int velocities, cmi_layout_t* layout)
 {
-  bool valid = (k >= 2) && (k <= MAX_K) && (ns >= 0) && (ns <= (k - 2)) && (nv >= 1) && (nv <= MAX_V);
+  const bool valid_bins = (bins >= MIN_BINS) && (bins <= MAX_BINS);
+  const bool valid_velocities = (velocities >= 1) && (velocities <= MAX_VELOCITIES);
+  const bool valid = valid_bins && valid_velocities && (apertures >= 0) && (apertures <= (bins - MIN_BINS));
   if (valid)
   {
-    out->data = ns + (2 * (k - ns - 1)) + nv;
-    out->offset = 13 + k + (2 * out->data);
-    out->size = out->offset + (2 * nv * (k + NQ));
-    out->width = (2 * k) + 7 + nv + out->data;
+    const int intervals = BOUNDS_PER_INTERVAL * (int)CALIBRATION_COUNT;
+    const int parameters = bins + EXTRA_PARAMETERS;
+    layout->data = apertures + (WEAK_CHANNELS * cmi_weak_bins(bins, apertures)) + velocities;
+    layout->offset = HEADER_SIZE + bins + intervals + layout->data + layout->data;
+    layout->size = layout->offset + (RESPONSE_MATRICES * velocities * (bins + SLOPE_NODES));
+    layout->width = parameters + bins + velocities + layout->data;
   }
   return valid;
 }

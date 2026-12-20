@@ -22,45 +22,63 @@
 #include "validation.h"
 #include <cmi/simple/prepare.h>
 
-/* CONSTANTS ********************************************************************/
-
-static const double pi = 3.14159265358979323846;
-
-static const double limit = 20.0;
-
 /* STATIC FUNCTIONS *************************************************************/
 
 /**
- * \brief Generate Gauss–Legendre roots and weights once for the current response grid.
+ * \brief Evaluate the Legendre polynomial and its derivative using successive degrees.
+ */
+static double
+legendre(double position, double* derivative)
+{
+  double previous = 0.0;
+  double value = 1.0;
+  for (int degree = 1; degree <= QUADRATURE_ORDER; degree++)
+  {
+    const double order = (double)degree;
+    const double next = ((((2.0 * order) - 1.0) * position * value) - ((order - 1.0) * previous)) / order;
+    previous = value;
+    value = next;
+  }
+  *derivative = (double)QUADRATURE_ORDER * ((position * value) - previous) / (cmi_square(position) - 1.0);
+  return value;
+}
+
+/**
+ * \brief Refine a Gauss-Legendre root on [-1,1] by Newton iteration.
+ */
+static double
+quadrature_root(int index, double* derivative)
+{
+  static const int MAX_ROOT_ITERATIONS = 15;
+  static const double ROOT_TOLERANCE = 1e-16;
+  static const double ROOT_PHASE = 0.25;
+  static const double ORDER_SHIFT = 0.5;
+  double root = cmi_cos(CMI_PI * ((double)index - ROOT_PHASE) / ((double)QUADRATURE_ORDER + ORDER_SHIFT));
+  for (int iteration = 0; iteration < MAX_ROOT_ITERATIONS; iteration++)
+  {
+    const double value = legendre(root, derivative);
+    const double delta = value / *derivative;
+    if ((delta < ROOT_TOLERANCE) && (delta > -ROOT_TOLERANCE))
+    {
+      break;
+    }
+    root -= delta;
+  }
+  return root;
+}
+
+/**
+ * \brief Map nodes to [0,1] in increasing order. The integration steps scale the original weights.
  */
 static void
-quadrature(cmi_grid_t* g)
+quadrature(cmi_grid_t* grid)
 {
-  // Legendre roots on [-1,1]. Store abscissas mapped to [0,1], unscaled weights.
-  for (int j = 1; j <= ORDER; j++)
+  for (int index = 1; index <= QUADRATURE_ORDER; index++)
   {
-    double x = cmi_cos(pi * ((double)j - .25) / ((double)ORDER + .5));
     double derivative = 0.0;
-    for (int i = 0; i < 15; i++)
-    {
-      double a = 0.0;
-      double b = 1.0;
-      for (int m = 1; m <= ORDER; m++)
-      {
-        double next = (((2.0 * (double)m - 1.0) * x * b) - (((double)m - 1.0) * a)) / (double)m;
-        a = b;
-        b = next;
-      }
-      derivative = (double)ORDER * ((x * b) - a) / ((x * x) - 1.0);
-      const double delta = b / derivative;
-      if ((delta < 1e-16) && (delta > -1e-16))
-      {
-        break;
-      }
-      x -= delta;
-    }
-    g->s[ORDER - j] = (1.0 + x) / 2.0;
-    g->w[ORDER - j] = 2.0 / ((1.0 - (x * x)) * derivative * derivative);
+    const double root = quadrature_root(index, &derivative);
+    grid->nodes[QUADRATURE_ORDER - index] = (1.0 + root) / 2.0;
+    grid->weights[QUADRATURE_ORDER - index] = 2.0 / ((1.0 - cmi_square(root)) * derivative * derivative);
   }
 }
 
@@ -68,111 +86,149 @@ quadrature(cmi_grid_t* g)
  * \brief Evaluate the finite Abel primitive, with zero contribution inside the evaluation radius.
  */
 static double
-primitive(double x, double r)
+abel_primitive(double edge, double radius)
 {
-  double result = 0.0;
-  if (x > r)
+  double integral = 0.0;
+  if (edge > radius)
   {
-    const double u = cmi_sqrt((x * x) - (r * r));
-    result = .5 * ((r * u) - (u * u * cmi_atan2(r, u)) + (r * r * cmi_atan2(u, r)));
+    const double distance = cmi_sqrt(cmi_square(edge) - cmi_square(radius));
+    integral = 0.5 * ((radius * distance) - (cmi_square(distance) * cmi_atan2(radius, distance)) + (cmi_square(radius) * cmi_atan2(distance, radius)));
   }
-  return result;
+  return integral;
 }
 
 /**
- * \brief Fill one spherical mass response row for the physical radius r in Mpc/h.
+ * \brief Subtract the Abel correction from the continuous cylindrical mass of each interior bin.
+ * Beyond the last edge the correction vanishes and the full annular area sets the boundary mass.
  */
 static void
-mass(const cmi_grid_t* g, double r, double* out)
+interior_mass(const cmi_grid_t* grid, double radius, double* coefficients)
 {
-  const double top = g->edge[g->k - 1];
   double previous = 0.0;
-  double area = 0.0;
-  for (int j = 0; j < g->k; j++)
+  double inner_squared = 0.0;
+  for (int bin = 0; bin < grid->bins; bin++)
   {
-    const double edge = g->edge[j];
-    const double next = primitive(edge, r);
-    const double end = (edge < r) ? edge : r;
-    out[j] = ((pi * ((end * end) - area)) - (4.0 * (next - previous))) * g->sigma;
-    previous = next;
-    area = end * end;
+    const double edge = grid->edges[bin];
+    const double primitive = abel_primitive(edge, radius);
+    const double outer_squared = cmi_square((edge < radius) ? edge : radius);
+    const double area = CMI_PI * (outer_squared - inner_squared);
+    coefficients[bin] = (area - (4.0 * (primitive - previous))) * grid->critical_density;
+    previous = primitive;
+    inner_squared = outer_squared;
   }
-  // u=cmi_sqrt(R^2-r^2) removes the singularity at R=r.
-  const double lo = (top > r) ? cmi_sqrt((top * top) - (r * r)) : 0.0;
-  const double du = cmi_sqrt((limit * limit) - (r * r)) - lo;
-  const double t = (r > top) ? cmi_log(r / top) : 0.0;
-  for (int j = 0; j < NQ; j++)
+}
+
+/**
+ * \brief Integrate the power-law Abel correction using distance = sqrt(R^2 - r^2) to remove the singularity.
+ */
+static void
+exterior_correction(const cmi_grid_t* grid, double radius, double boundary, double* coefficients)
+{
+  const double start = (boundary > radius) ? cmi_sqrt(cmi_square(boundary) - cmi_square(radius)) : 0.0;
+  const double span = cmi_sqrt(cmi_square(CMI_CUTOFF_RADIUS) - cmi_square(radius)) - start;
+  for (int slope = 0; slope < SLOPE_NODES; slope++)
   {
-    out[g->k + j] = 0.0;
+    coefficients[slope] = 0.0;
   }
-  for (int i = 0; i < ORDER; i++)
+  for (int node = 0; node < QUADRATURE_ORDER; node++)
   {
-    const double u = lo + (g->s[i] * du);
-    const double weight = (r - (u * cmi_atan2(r, u))) * g->w[i] * du / 2.0;
-    const double scale = cmi_log(cmi_hypot(u, r) / top);
-    for (int j = 0; j < NQ; j++)
+    const double distance = start + (grid->nodes[node] * span);
+    const double weight = (radius - (distance * cmi_atan2(radius, distance))) * grid->weights[node] * span / 2.0;
+    const double log_ratio = cmi_log(cmi_hypot(distance, radius) / boundary);
+    for (int slope = 0; slope < SLOPE_NODES; slope++)
     {
-      out[g->k + j] -= 4.0 * weight * cmi_exp(-.02 * (double)j * scale);
+      coefficients[slope] -= 4.0 * weight * cmi_exp(-CMI_SLOPE_STEP * (double)slope * log_ratio);
     }
   }
-  for (int j = 0; j < NQ; j++)
+}
+
+/**
+ * \brief Add the exterior cylinder of equation A7. The slope-two grid endpoint uses the logarithmic limit.
+ */
+static void
+exterior_mass(const cmi_grid_t* grid, double radius, double* coefficients)
+{
+  const double boundary = grid->edges[grid->bins - 1];
+  const double log_ratio = (radius > boundary) ? cmi_log(radius / boundary) : 0.0;
+  exterior_correction(grid, radius, boundary, coefficients);
+  for (int slope = 0; slope < SLOPE_NODES; slope++)
   {
-    const double h = 2.0 - (.02 * (double)j);
-    const double tail = (j == (NQ - 1)) ? t : cmi_expm1(h * t) / h;
-    out[g->k + j] = (out[g->k + j] + (2.0 * pi * top * top * tail)) * g->sigma;
+    const double exponent = 2.0 - (CMI_SLOPE_STEP * (double)slope);
+    const double integral = (slope == SLOPE_INTERVALS) ? log_ratio : cmi_expm1(exponent * log_ratio) / exponent;
+    coefficients[slope] = (coefficients[slope] + (2.0 * CMI_PI * boundary * boundary * integral)) * grid->critical_density;
   }
 }
 
 /**
- * \brief Integrate potential inward from 20 Mpc/h, splitting segments at each bin edge.
+ * \brief Fill one response row with a column per convergence bin and exterior slope.
  */
 static void
-integrate(const cmi_grid_t* g, const double* v, int nv, double* dest)
+spherical_mass(const cmi_grid_t* grid, double radius, double* coefficients)
 {
-  // Work inward from the truncation radius, splitting at every ring boundary.
-  const double gravity = 4.30091727003628e5;
-  double cumulative[STRIDE] = { 0 };
-  const int width = g->k + NQ;
-  int edge = g->k - 1;
-  double b = limit;
-  for (int j = nv - 1; j >= 0; j--)
+  interior_mass(grid, radius, coefficients);
+  exterior_mass(grid, radius, &coefficients[grid->bins]);
+}
+
+/**
+ * \brief Accumulate twice the potential drop over a single segment using a quadratic change of radius.
+ * Gravity uses masses in 10^14 solar masses/h, radii in Mpc/h and speeds in km/s.
+ */
+static void
+integrate_segment(const cmi_grid_t* grid, double inner, double outer, double* cumulative)
+{
+  static const double GRAVITY = 4.30091727003628e5;
+  double integral[MAX_RESPONSE_WIDTH] = { 0 };
+  const int width = grid->bins + SLOPE_NODES;
+  for (int node = 0; node < QUADRATURE_ORDER; node++)
   {
-    // Each segment consumes one edge or reaches the requested radius.
-    for (int segment = 0; segment <= g->k; segment++)
+    const double position = grid->nodes[node];
+    const double radius = outer - ((outer - inner) * position * position);
+    const double weight = grid->weights[node] * (outer - inner) * position / cmi_square(radius);
+    double mass[MAX_RESPONSE_WIDTH];
+    spherical_mass(grid, radius, mass);
+    for (int column = 0; column < width; column++)
     {
-      if (b <= v[j])
+      integral[column] += weight * mass[column];
+    }
+  }
+  for (int column = 0; column < width; column++)
+  {
+    cumulative[column] += 2.0 * GRAVITY * integral[column];
+  }
+}
+
+/**
+ * \brief Work inward from the cutoff. Each segment consumes one edge or reaches the requested radius.
+ */
+static void
+integrate(const cmi_grid_t* grid, const double* radii, int count, double* responses)
+{
+  double cumulative[MAX_RESPONSE_WIDTH] = { 0 };
+  const int width = grid->bins + SLOPE_NODES;
+  int edge = grid->bins - 1;
+  double outer = CMI_CUTOFF_RADIUS;
+  for (int index = count - 1; index >= 0; index--)
+  {
+    const double target = radii[index];
+    for (int segment = 0; segment <= grid->bins; segment++)
+    {
+      if (outer <= target)
       {
         break;
       }
-      while ((edge >= 0) && (g->edge[edge] >= b))
+      while ((edge >= 0) && (grid->edges[edge] >= outer))
       {
         edge--;
       }
-      const double a = ((edge >= 0) && (g->edge[edge] > v[j])) ? g->edge[edge] : v[j];
-      double add[STRIDE] = { 0 };
-      for (int i = 0; i < ORDER; i++)
-      {
-        const double s = g->s[i];
-        const double r = b - ((b - a) * s * s);
-        const double weight = g->w[i] * (b - a) * s / (r * r);
-        double values[STRIDE];
-        mass(g, r, values);
-        for (int k = 0; k < width; k++)
-        {
-          add[k] += weight * values[k];
-        }
-      }
-      for (int k = 0; k < width; k++)
-      {
-        cumulative[k] += 2.0 * gravity * add[k];
-      }
-      b = a;
+      const double inner = ((edge >= 0) && (grid->edges[edge] > target)) ? grid->edges[edge] : target;
+      integrate_segment(grid, inner, outer, cumulative);
+      outer = inner;
     }
-    for (int k = 0; k < width; k++)
+    for (int column = 0; column < width; column++)
     {
-      dest[(j * width) + k] = cumulative[k];
+      responses[(index * width) + column] = cumulative[column];
     }
-    mass(g, v[j], &dest[(nv + j) * width]);
+    spherical_mass(grid, target, &responses[(count + index) * width]);
   }
 }
 
@@ -180,57 +236,73 @@ integrate(const cmi_grid_t* g, const double* v, int nv, double* dest)
  * \brief Preserve velocity radii before overwriting their storage with response matrices.
  */
 static int
-expand(double* x, const cmi_layout_t* layout)
+expand(double* buffer, const cmi_layout_t* layout)
 {
-  const int nv = (int)x[2];
-  const int offset = layout->offset;
-  double v[MAX_V];
-  for (int i = 0; i < nv; i++)
+  const int count = (int)buffer[VELOCITY_COUNT];
+  double* responses = &buffer[layout->offset];
+  double radii[MAX_VELOCITIES];
+  for (int index = 0; index < count; index++)
   {
-    v[i] = x[offset + i];
+    radii[index] = responses[index];
   }
-  cmi_grid_t grid = { .edge = &x[5], .k = (int)x[0], .sigma = x[3] };
+  cmi_grid_t grid = { .edges = &buffer[HEADER_SIZE], .bins = (int)buffer[BIN_COUNT], .critical_density = buffer[CRITICAL_DENSITY] };
   quadrature(&grid);
-  integrate(&grid, v, nv, &x[offset]);
-  return cmi_finite_array(&x[offset], layout->size - offset) ? CMI_OK : CMI_NUMERIC;
+  integrate(&grid, radii, count, responses);
+  return cmi_finite_array(responses, layout->size - layout->offset) ? CMI_OK : CMI_NUMERIC;
+}
+
+/**
+ * \brief Check both the input extent and expansion capacity before reading variable-length fields.
+ */
+static int
+validate_profile(const double* buffer, int count, int capacity, cmi_layout_t* layout)
+{
+  static const double MIN_VELOCITY_RADIUS = 2.0;
+  int status = CMI_INVALID;
+  if (capacity < count)
+  {
+    status = CMI_CAPACITY;
+  }
+  else if (cmi_header(buffer, count, layout) && (count == (layout->offset + (int)buffer[VELOCITY_COUNT])))
+  {
+    if ((layout->size > CMI_MAX_INPUT) || (capacity < layout->size))
+    {
+      status = CMI_CAPACITY;
+    }
+    else if (cmi_body(buffer, layout) && cmi_radii(&buffer[layout->offset], (int)buffer[VELOCITY_COUNT], MIN_VELOCITY_RADIUS))
+    {
+      status = CMI_OK;
+    }
+    else
+    {
+      status = CMI_INVALID;
+    }
+  }
+  else
+  {
+    status = CMI_INVALID;
+  }
+  return status;
 }
 
 /* PUBLIC FUNCTIONS *************************************************************/
 
 int
-cmi_prepare(double* x, int count, int capacity, int* length)
+cmi_prepare(double* buffer, int count, int capacity, int* length)
 {
   int status = CMI_INVALID;
-  if ((x != NULL) && (length != NULL) && (count >= 5) && (count <= MAX_INPUT))
+  if ((buffer != NULL) && (length != NULL) && (count >= HEADER_SIZE) && (count <= CMI_MAX_INPUT))
   {
     cmi_layout_t layout;
     *length = 0;
-    if (capacity < count)
+    status = validate_profile(buffer, count, capacity, &layout);
+    if (status == CMI_OK)
     {
-      status = CMI_CAPACITY;
-    }
-    else if (cmi_header(x, count, &layout) && (count == (layout.offset + (int)x[2])))
-    {
-      if ((layout.size > MAX_INPUT) || (capacity < layout.size))
+      status = expand(buffer, &layout);
+      if (status == CMI_OK)
       {
-        status = CMI_CAPACITY;
+        *length = layout.size;
       }
-      else if (cmi_body(x, &layout) && cmi_radii(&x[layout.offset], (int)x[2], 2.0))
-      {
-        status = expand(x, &layout);
-        if (status == CMI_OK)
-        {
-          *length = layout.size;
-        }
-      }
-      else
-      {
-        status = CMI_INVALID;
-      }
-    }
-    else
-    {
-      status = CMI_INVALID;
     }
   }
   return status;

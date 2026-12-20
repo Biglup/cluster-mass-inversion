@@ -25,7 +25,7 @@
 #include "numeric.h"
 #include <stddef.h>
 
-/* FUNCTIONS ********************************************************************/
+/* INLINE FUNCTIONS *************************************************************/
 
 /**
  * \brief Range-check an encoded count before converting it to an integer.
@@ -37,64 +37,85 @@ cmi_count(double value, int minimum, int maximum)
 }
 
 /**
- * \brief Check the first five values and derive the layout after verifying the supplied span.
+ * \brief Verify the input span and numeric domain before interpreting the header.
  */
 static inline bool
-cmi_header(const double* x, int n, cmi_layout_t* layout)
+cmi_header(const double* input, int length, cmi_layout_t* layout)
 {
-  bool ok = cmi_finite_array(x, n) && cmi_count(x[0], 2, MAX_K) && cmi_count(x[1], 0, MAX_K) && cmi_count(x[2], 1, MAX_V) && (x[3] > 0.0) && (x[4] >= 1.0);
-  if (ok)
+  bool valid = (input != NULL) && (length >= HEADER_SIZE) && (length <= CMI_MAX_INPUT) && cmi_finite_array(input, length);
+  if (valid)
   {
-    ok = cmi_layout((int)x[0], (int)x[1], (int)x[2], layout);
+    valid = cmi_count(input[BIN_COUNT], MIN_BINS, MAX_BINS) &&
+      cmi_count(input[APERTURE_COUNT], 0, MAX_BINS) &&
+      cmi_count(input[VELOCITY_COUNT], 1, MAX_VELOCITIES) &&
+      (input[CRITICAL_DENSITY] > 0.0) && (input[SHEAR_MOMENT] >= 1.0);
   }
-  return ok;
+  if (valid)
+  {
+    valid = cmi_layout((int)input[BIN_COUNT], (int)input[APERTURE_COUNT], (int)input[VELOCITY_COUNT], layout);
+  }
+  return valid;
 }
 
 /**
- * \brief Check strict ordering above lower and below the truncation radius of 20 Mpc/h.
+ * \brief Require strictly increasing radii between the lower bound and cutoff.
  */
 static inline bool
-cmi_radii(const double* x, int n, double lower)
+cmi_radii(const double* radii, int count, double lower)
 {
-  bool ok = true;
+  bool valid = true;
   double previous = lower;
-  for (int i = 0; i < n; i++)
+  for (int i = 0; i < count; i++)
   {
-    if ((x[i] <= previous) || (x[i] >= 20.0))
+    if (!((radii[i] > previous) && (radii[i] < CMI_CUTOFF_RADIUS)))
     {
-      ok = false;
+      valid = false;
       break;
     }
-    previous = x[i];
+    previous = radii[i];
   }
-  return ok;
+  return valid;
+}
+
+/**
+ * \brief Efficiencies lie in (0,1], unlensed counts are positive and slopes may have either sign.
+ */
+static inline bool
+cmi_calibration_bounds(const double* bounds)
+{
+  bool valid = true;
+  for (int index = 0; index < CALIBRATION_COUNT; index++)
+  {
+    const double low = bounds[BOUNDS_PER_INTERVAL * index];
+    const double high = bounds[(BOUNDS_PER_INTERVAL * index) + 1];
+    const bool efficiency = (index == SHEAR_EFFICIENCY) || (index == COUNT_EFFICIENCY);
+    if ((low >= high) || ((index != COUNT_SLOPE) && (low <= 0.0)) || (efficiency && (high > 1.0)))
+    {
+      valid = false;
+      break;
+    }
+  }
+  return valid;
 }
 
 /**
  * \brief Check radial edges, calibration intervals and positive errors after length validation.
  */
 static inline bool
-cmi_body(const double* x, const cmi_layout_t* layout)
+cmi_body(const double* input, const cmi_layout_t* layout)
 {
-  const int k = (int)x[0];
-  bool ok = cmi_radii(&x[5], k, 0.0);
-  for (int i = 0; i < 4; i++)
+  const int bins = (int)input[BIN_COUNT];
+  const double* edges = &input[HEADER_SIZE];
+  bool valid = cmi_radii(edges, bins, 0.0) && cmi_calibration_bounds(&edges[bins]);
+  for (int index = layout->offset - layout->data; index < layout->offset; index++)
   {
-    const double low = x[5 + k + (2 * i)];
-    const double high = x[6 + k + (2 * i)];
-    if ((low >= high) || ((i < 3) && (low <= 0.0)) || ((i < 2) && (high > 1.0)))
+    if (input[index] <= 0.0)
     {
-      ok = false;
+      valid = false;
+      break;
     }
   }
-  for (int i = layout->offset - layout->data; i < layout->offset; i++)
-  {
-    if (x[i] <= 0.0)
-    {
-      ok = false;
-    }
-  }
-  return ok;
+  return valid;
 }
 
 #endif // BIGLUP_LABS_LIB_SRC_VALIDATION_H

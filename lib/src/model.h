@@ -33,32 +33,32 @@ typedef struct
     /**
      * \brief Convergence bin count.
      */
-    int k;
+    int bins;
 
     /**
      * \brief Aperture measurement count.
      */
-    int ns;
+    int apertures;
 
     /**
      * \brief Velocity measurement count.
      */
-    int nv;
+    int velocities;
 
     /**
      * \brief Weak-lensing bin count.
      */
-    int nw;
+    int weak_bins;
 
     /**
      * \brief Total observable count.
      */
-    int d;
+    int observations;
 
     /**
      * \brief Model parameter count.
      */
-    int p;
+    int parameters;
 
     /**
      * \brief Output row stride in doubles.
@@ -68,17 +68,17 @@ typedef struct
     /**
      * \brief Critical surface density in units of 10^14 h solar masses per square Mpc.
      */
-    double sigma;
+    double critical_density;
 
     /**
      * \brief Dimensionless shear efficiency ratio.
      */
-    double fg;
+    double shear_moment;
 
     /**
      * \brief Physical bin edges in Mpc/h.
      */
-    const double* r;
+    const double* edges;
 
     /**
      * \brief Four calibration intervals stored as low and high pairs.
@@ -88,12 +88,12 @@ typedef struct
     /**
      * \brief Observed values in channel order.
      */
-    const double* obs;
+    const double* observed;
 
     /**
      * \brief Positive standard errors matching the observations.
      */
-    const double* sd;
+    const double* errors;
 
     /**
      * \brief Potential response coefficients by velocity radius.
@@ -117,25 +117,16 @@ enabled(int flags, unsigned int bit)
   return ((unsigned int)flags & bit) != 0U;
 }
 
-/**
- * \brief Square a scalar without invoking the platform power function.
- */
-static inline double
-sq(double a)
-{
-  return a * a;
-}
-
 /* DECLARATIONS *****************************************************************/
 
 /**
- * \brief Validate dimensions, option bits and body before binding the model to the input.
+ * \brief Validate dimensions, options and body before binding the model to the input.
  */
-bool cmi_read_model(cmi_model_t* m, const double* x, int len, int flags);
+bool cmi_read_model(cmi_model_t* model, const double* input, int length, int flags);
 
 /**
- * \brief Test parameter support and populate a row of at least m->width doubles on success.
+ * \brief Test parameter support and populate a complete prediction row on success.
  */
-bool cmi_evaluate(const cmi_model_t* m, const double* z, int flags, double* row);
+bool cmi_evaluate(const cmi_model_t* model, const double* parameters, int flags, double* row);
 
 #endif // BIGLUP_LABS_LIB_SRC_MODEL_H

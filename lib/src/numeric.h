@@ -30,7 +30,9 @@
 
 /* MATH ADAPTERS ****************************************************************/
 
-/* A freestanding wasm32 module imports these from the embedding application. */
+/**
+ * \brief A freestanding wasm32 module imports these operations from its host.
+ */
 #ifdef __wasm__
 extern double cmi_pow(double x, double y);
 extern double cmi_log(double x);
@@ -53,7 +55,23 @@ extern double cmi_cos(double x);
 #define CMI_INFINITY HUGE_VAL
 #endif
 
-/* FUNCTIONS ********************************************************************/
+/* CONSTANTS ********************************************************************/
+
+/**
+ * \brief Circle constant for projected masses and integration angles.
+ */
+#define CMI_PI 3.14159265358979323846
+
+/* INLINE FUNCTIONS *************************************************************/
+
+/**
+ * \brief Square a scalar without invoking the platform power function.
+ */
+static inline double
+cmi_square(double value)
+{
+  return value * value;
+}
 
 /**
  * \brief Reject infinities and NaNs without requiring a WebAssembly math runtime.
@@ -65,21 +83,21 @@ finite_num(double value)
 }
 
 /**
- * \brief Check all n elements of an accessible buffer for finite values.
+ * \brief Check all elements of an accessible buffer for finite values.
  */
 static inline bool
-cmi_finite_array(const double* x, int n)
+cmi_finite_array(const double* values, int count)
 {
-  bool ok = true;
-  for (int i = 0; i < n; i++)
+  bool finite = true;
+  for (int i = 0; i < count; i++)
   {
-    if (!finite_num(x[i]))
+    if (!finite_num(values[i]))
     {
-      ok = false;
+      finite = false;
       break;
     }
   }
-  return ok;
+  return finite;
 }
 
 #endif // BIGLUP_LABS_LIB_SRC_NUMERIC_H

@@ -23,160 +23,311 @@
 #include "validation.h"
 #include <cmi/simple/sample.h>
 
+/* TYPES ************************************************************************/
+
+/**
+ * \brief One chain retains its accepted prediction row, including the current parameters.
+ */
+typedef struct
+{
+    const cmi_model_t* model;
+    int flags;
+    uint32_t seed;
+    double jump[MAX_PARAMETERS];
+    double row[MAX_ROW];
+    double log_likelihood;
+} cmi_chain_t;
+
 /* STATIC FUNCTIONS *************************************************************/
 
 /**
  * \brief Return negative half chi-square, or negative infinity for an inadmissible state.
  */
 static double
-likelihood(const cmi_model_t* m, const double* z, int f, double* out)
+likelihood(const cmi_model_t* model, const double* parameters, int flags, double* row)
 {
   double result = -CMI_INFINITY;
-  if (cmi_evaluate(m, z, f, out))
+  if (cmi_evaluate(model, parameters, flags, row))
   {
-    double chi = 0.0;
-    const double* pred = &out[m->width - m->d];
-    const int used = m->d - (enabled(f, CMI_VELOCITIES) && !enabled(f, CMI_PHYSICAL_ONLY) ? 0 : m->nv);
-    for (int j = 0; j < used; j++)
+    double chi_squared = 0.0;
+    const double* predicted = &row[model->width - model->observations];
+    const bool fit_velocities = enabled(flags, CMI_VELOCITIES) && !enabled(flags, CMI_PHYSICAL_ONLY);
+    const int used = model->observations - (fit_velocities ? 0 : model->velocities);
+    for (int index = 0; index < used; index++)
     {
-      chi += sq((pred[j] - m->obs[j]) / m->sd[j]);
+      chi_squared += cmi_square((predicted[index] - model->observed[index]) / model->errors[index]);
     }
-    result = -.5 * chi;
+    result = -0.5 * chi_squared;
   }
   return result;
 }
 
 /**
- * \brief Advance the simulation state and return an open-unit-interval variate.
+ * \brief Advance the simulation state and map a 32-bit word to the open unit interval.
  */
 static double
-uniform(uint32_t* s)
+uniform(uint32_t* seed)
 {
-  const uint32_t v = cmi_next(*s);
-  *s = v;
-  return ((double)v + .5) / 4294967296.;
+  const double word_range = 4294967296.0;
+  *seed = cmi_next(*seed);
+  return ((double)*seed + 0.5) / word_range;
 }
 
 /**
- * \brief Copy n doubles between nonoverlapping sampler workspaces.
+ * \brief Copy a parameter vector or prediction row between nonoverlapping workspaces.
  */
 static void
-copy(double* to, const double* from, int n)
+copy_values(double* destination, const double* source, int count)
 {
-  for (int i = 0; i < n; i++)
+  for (int index = 0; index < count; index++)
   {
-    to[i] = from[i];
+    destination[index] = source[index];
   }
 }
 
 /**
- * \brief Initialize a stream, propose local and correlated moves and retain thinned states.
+ * \brief Choose a decreasing initial profile and radial proposal widths independently of the data values.
+ */
+static void
+initialize_profile(const cmi_model_t* model, int stream, double* parameters, double* jump)
+{
+  static const double INITIAL_PROFILE = 0.065;
+  static const double FIRST_SCALE = 0.65;
+  static const double SCALE_INCREMENT = 0.18;
+  static const double INNER_CAP = 3.0;
+  static const double WEAK_CAP = 0.45;
+  static const double INNER_JUMP = 0.4;
+  static const double WEAK_JUMP = 0.015;
+  static const double WEAK_RADIUS_OFFSET = 0.06;
+  const double scale = FIRST_SCALE + (SCALE_INCREMENT * (double)stream);
+  for (int bin = 0; bin < model->bins; bin++)
+  {
+    const double radius = model->edges[bin];
+    const bool inner = bin <= model->apertures;
+    const double maximum = inner ? INNER_CAP : WEAK_CAP;
+    const double initial = scale * INITIAL_PROFILE / (radius * (1.0 + radius));
+    parameters[bin] = (initial > maximum) ? maximum : initial;
+    jump[bin] = inner ? (INNER_JUMP / ((double)bin + 1.0)) : (WEAK_JUMP / (radius + WEAK_RADIUS_OFFSET));
+  }
+}
+
+/**
+ * \brief Use fixed nuisance values when velocities are absent.
+ */
+static void
+initialize_exterior(int flags, int stream, double* parameters, double* jump)
+{
+  static const double EXTERIOR_INCREMENT = 0.001;
+  static const double FIRST_SLOPE = 0.6;
+  static const double SLOPE_INCREMENT = 0.4;
+  static const double INACTIVE_SLOPE = 1.0;
+  static const double FIRST_DEPLETION = 4.0;
+  static const double DEPLETION_INCREMENT = 3.0;
+  static const double FIXED_DEPLETION = 7.0;
+  static const double EXTERIOR_JUMP = 0.01;
+  static const double SLOPE_JUMP = 0.85;
+  static const double DEPLETION_JUMP = 4.0;
+  const bool velocities = enabled(flags, CMI_VELOCITIES);
+  const bool fixed = !velocities || enabled(flags, CMI_FIXED_DEPLETION);
+  parameters[EXTERIOR_DENSITY] = velocities ? EXTERIOR_INCREMENT * (1.0 + (double)stream) : 0.0;
+  parameters[EXTERIOR_SLOPE] = velocities ? FIRST_SLOPE + (SLOPE_INCREMENT * (double)stream) : INACTIVE_SLOPE;
+  parameters[DEPLETION] = fixed ? FIXED_DEPLETION : (FIRST_DEPLETION + (DEPLETION_INCREMENT * (double)stream));
+  jump[EXTERIOR_DENSITY] = EXTERIOR_JUMP;
+  jump[EXTERIOR_SLOPE] = SLOPE_JUMP;
+  jump[DEPLETION] = DEPLETION_JUMP;
+}
+
+/**
+ * \brief Locate each calibration in its interval and scale proposals by that interval's width.
+ */
+static void
+initialize_calibration(const double* bounds, int flags, int stream, double* parameters, double* jump)
+{
+  static const double FIRST_FRACTION = 0.2;
+  static const double FRACTION_INCREMENT = 0.2;
+  static const double MIDPOINT = 0.5;
+  static const double CALIBRATION_JUMP = 0.55;
+  const double fraction = enabled(flags, CMI_FREE_CALIBRATION) ? FIRST_FRACTION + (FRACTION_INCREMENT * (double)stream) : MIDPOINT;
+  for (int index = 0; index < CALIBRATION_COUNT; index++)
+  {
+    const double lower = bounds[BOUNDS_PER_INTERVAL * index];
+    const double width = bounds[(BOUNDS_PER_INTERVAL * index) + 1] - lower;
+    parameters[index] = lower + (width * fraction);
+    jump[index] = CALIBRATION_JUMP * width;
+  }
+}
+
+/**
+ * \brief Reject an initial profile outside the posterior support before emitting any draws.
+ */
+static bool
+initialize_chain(cmi_chain_t* chain, int stream)
+{
+  const cmi_model_t* model = chain->model;
+  const int calibration = model->bins + CALIBRATION_START;
+  double parameters[MAX_PARAMETERS];
+  initialize_profile(model, stream, parameters, chain->jump);
+  initialize_exterior(chain->flags, stream, &parameters[model->bins], &chain->jump[model->bins]);
+  initialize_calibration(model->bounds, chain->flags, stream, &parameters[calibration], &chain->jump[calibration]);
+  chain->log_likelihood = likelihood(model, parameters, chain->flags, chain->row);
+  return finite_num(chain->log_likelihood);
+}
+
+/**
+ * \brief A fixed coordinate consumes no random numbers in the local sweep.
+ */
+static bool
+free_coordinate(const cmi_chain_t* chain, int index)
+{
+  const int offset = index - chain->model->bins;
+  bool active = true;
+  if (offset >= CALIBRATION_START)
+  {
+    active = enabled(chain->flags, CMI_FREE_CALIBRATION);
+  }
+  else if (offset >= EXTERIOR_DENSITY)
+  {
+    active = enabled(chain->flags, CMI_VELOCITIES) && ((offset != DEPLETION) || !enabled(chain->flags, CMI_FIXED_DEPLETION));
+  }
+  else
+  {
+    active = true;
+  }
+  return active;
+}
+
+/**
+ * \brief Select a small, standard or large symmetric local proposal.
+ */
+static double
+local_scale(double choice)
+{
+  static const double SMALL_THRESHOLD = 0.25;
+  static const double LARGE_THRESHOLD = 0.87;
+  static const double SMALL_SCALE = 0.25;
+  static const double LARGE_SCALE = 3.0;
+  return (choice < SMALL_THRESHOLD) ? SMALL_SCALE : ((choice > LARGE_THRESHOLD) ? LARGE_SCALE : 1.0);
+}
+
+/**
+ * \brief Translate all interior densities together along the approximate mass-sheet degeneracy.
+ */
+static void
+shift_sheet(double* trial, int bins, double direction, bool free_depletion)
+{
+  static const double SHEET_JUMP = 0.006;
+  static const double SHEET_COUPLING = 330.0;
+  const double shift = SHEET_JUMP * direction;
+  for (int bin = 0; bin < bins; bin++)
+  {
+    trial[bin] += shift;
+  }
+  if (free_depletion)
+  {
+    trial[bins + DEPLETION] += shift * SHEET_COUPLING;
+  }
+}
+
+/**
+ * \brief Move two adjacent bins at fixed continuous enclosed mass.
+ */
+static void
+redistribute_pair(const cmi_chain_t* chain, double* trial, double direction, double choice)
+{
+  const double selection = choice * ((double)chain->model->bins - 1.0);
+  const int first = (int)selection;
+  const double* edges = chain->model->edges;
+  const double inner = (first != 0) ? edges[first - 1] : 0.0;
+  const double middle = edges[first];
+  const double outer = edges[first + 1];
+  const double ratio = (cmi_square(middle) - cmi_square(inner)) / (cmi_square(outer) - cmi_square(middle));
+  trial[first] += direction * chain->jump[first];
+  trial[first + 1] -= direction * chain->jump[first] * ratio;
+}
+
+/**
+ * \brief Accept improvements immediately. Draw a threshold only for downhill or unsupported moves.
+ */
+static void
+metropolis(cmi_chain_t* chain, const double* trial)
+{
+  double candidate[MAX_ROW];
+  const double proposed = likelihood(chain->model, trial, chain->flags, candidate);
+  bool accept = proposed >= chain->log_likelihood;
+  if (!accept)
+  {
+    accept = cmi_log(uniform(&chain->seed)) < (proposed - chain->log_likelihood);
+  }
+  if (accept)
+  {
+    chain->log_likelihood = proposed;
+    copy_values(chain->row, candidate, chain->model->width);
+  }
+}
+
+/**
+ * \brief Visit free coordinates in storage order before the three correlated proposals.
+ * The exterior move always draws a direction, including when depletion is fixed.
+ */
+static void
+sweep(cmi_chain_t* chain)
+{
+  static const double JOINT_EXTERIOR_JUMP = 0.006;
+  static const double JOINT_DEPLETION_JUMP = 2.5;
+  const int count = chain->model->parameters;
+  const int bins = chain->model->bins;
+  const bool free_depletion = free_coordinate(chain, bins + DEPLETION);
+  double trial[MAX_PARAMETERS];
+  for (int index = 0; index < count; index++)
+  {
+    if (free_coordinate(chain, index))
+    {
+      copy_values(trial, chain->row, count);
+      const double direction = (2.0 * uniform(&chain->seed)) - 1.0;
+      trial[index] += direction * chain->jump[index] * local_scale(uniform(&chain->seed));
+      metropolis(chain, trial);
+    }
+  }
+  copy_values(trial, chain->row, count);
+  shift_sheet(trial, bins, (2.0 * uniform(&chain->seed)) - 1.0, free_depletion);
+  metropolis(chain, trial);
+
+  copy_values(trial, chain->row, count);
+  const double direction = (2.0 * uniform(&chain->seed)) - 1.0;
+  redistribute_pair(chain, trial, direction, uniform(&chain->seed));
+  metropolis(chain, trial);
+
+  const double exterior_direction = (2.0 * uniform(&chain->seed)) - 1.0;
+  if (free_depletion)
+  {
+    copy_values(trial, chain->row, count);
+    trial[bins + EXTERIOR_DENSITY] += JOINT_EXTERIOR_JUMP * exterior_direction;
+    trial[bins + DEPLETION] += JOINT_DEPLETION_JUMP * exterior_direction;
+    metropolis(chain, trial);
+  }
+}
+
+/**
+ * \brief Discard warmup and retain one complete state every thin sweeps.
  */
 static int
-sample_chain(const cmi_model_t* m, int f, uint32_t initial, int stream, int thin, double* rows)
+sample_chain(const cmi_model_t* model, int flags, uint32_t seed, int stream, int thin, double* rows)
 {
-  uint32_t seed = initial;
+  cmi_chain_t chain;
+  chain.model = model;
+  chain.flags = flags;
+  chain.seed = seed;
   int status = CMI_INITIALIZATION_FAILED;
-  int k = m->k;
-  double z[MAX_P];
-  double jump[MAX_P];
-  double state[MAX_ROW];
-  for (int j = 0; j < k; j++)
+  if (initialize_chain(&chain, stream))
   {
-    // Broad scale-dependent initialization independent of the simulated truth.
-    z[j] = (.65 + (.18 * (double)stream)) * .065 / (m->r[j] * (1.0 + m->r[j]));
-    if (z[j] > ((j <= m->ns) ? 3.0 : .45))
+    const int sweeps = thin * (WARMUP_DRAWS + (int)CMI_KEEP);
+    for (int step = 0; step < sweeps; step++)
     {
-      z[j] = (j <= m->ns) ? 3.0 : .45;
-    }
-    jump[j] = (j <= m->ns) ? (.4 / ((double)j + 1.0)) : (.015 / (m->r[j] + .06));
-  }
-  z[k] = .001 * (1.0 + (double)stream);
-  z[k + 1] = .6 + (.4 * (double)stream);
-  z[k + 2] = enabled(f, CMI_FIXED_DEPLETION) ? 7.0 : (4.0 + (3.0 * (double)stream));
-  if (!enabled(f, CMI_VELOCITIES))
-  {
-    z[k] = 0;
-    z[k + 1] = 1;
-    z[k + 2] = 7;
-  } // nuisance block integrated out
-  jump[k] = .01;
-  jump[k + 1] = .85;
-  jump[k + 2] = 4;
-  for (int j = 0; j < 4; j++)
-  {
-    double a = m->bounds[2 * j];
-    double b = m->bounds[(2 * j) + 1];
-    z[k + 3 + j] = a + ((b - a) * (enabled(f, CMI_FREE_CALIBRATION) ? .2 + (.2 * (double)stream) : .5));
-    jump[k + 3 + j] = .55 * (b - a);
-  }
-  double ll = likelihood(m, z, f, state);
-  if (finite_num(ll))
-  {
-    double trial[MAX_P];
-    double candidate[MAX_ROW];
-    const int burn = thin * 300;
-    for (int step = 0; step < (burn + (thin * KEEP)); step++)
-    {
-      for (int j = 0; j < (m->p + 3); j++)
+      sweep(&chain);
+      const int retained = cmi_retained(step, thin);
+      if (retained >= 0)
       {
-        if (((j >= k) && (j < (k + 3)) && !enabled(f, CMI_VELOCITIES)) || ((j == (k + 2)) && enabled(f, CMI_FIXED_DEPLETION)) || ((j >= (k + 3)) && (j < m->p) && !enabled(f, CMI_FREE_CALIBRATION)))
-        {
-          continue;
-        }
-        copy(trial, z, m->p);
-        double dx = (2.0 * uniform(&seed)) - 1.0;
-        if (j < m->p)
-        {
-          double u = uniform(&seed);
-          trial[j] += dx * jump[j] * ((u < .25) ? .25 : ((u > .87) ? 3.0 : 1.0));
-        }
-        else if (j == m->p)
-        {
-          // Translate all interior densities together along the near-sheet degeneracy.
-          double d = .006 * dx;
-          for (int i = 0; i < k; i++)
-          {
-            trial[i] += d;
-          }
-          if (enabled(f, CMI_VELOCITIES) && !enabled(f, CMI_FIXED_DEPLETION))
-          {
-            trial[k + 2] += d * 330.0;
-          }
-        }
-        else if (j == (m->p + 1))
-        {
-          // Move an adjacent pair at constant area-weighted enclosed mass.
-          const double selection = uniform(&seed) * ((double)k - 1.0);
-          const int a = (int)selection;
-          double low = (a != 0) ? m->r[a - 1] : 0.0;
-          double mid = m->r[a];
-          double high = m->r[a + 1];
-          double r = (sq(mid) - sq(low)) / (sq(high) - sq(mid));
-          trial[a] += dx * jump[a];
-          trial[a + 1] -= dx * jump[a] * r;
-        }
-        else
-        {
-          if (!enabled(f, CMI_VELOCITIES) || enabled(f, CMI_FIXED_DEPLETION))
-          {
-            continue;
-          }
-          trial[k] += .006 * dx;
-          trial[k + 2] += 2.5 * dx;
-        }
-        double proposed = likelihood(m, trial, f, candidate);
-        if ((proposed >= ll) || (cmi_log(uniform(&seed)) < (proposed - ll)))
-        {
-          ll = proposed;
-          copy(z, trial, m->p);
-          copy(state, candidate, m->width);
-        }
-      }
-      const int kept = cmi_retained(step, thin);
-      if (kept >= 0)
-      {
-        copy(&rows[kept * m->width], state, m->width);
+        copy_values(&rows[retained * model->width], chain.row, model->width);
       }
     }
     status = CMI_OK;
@@ -187,16 +338,17 @@ sample_chain(const cmi_model_t* m, int f, uint32_t initial, int stream, int thin
 /* PUBLIC FUNCTIONS *************************************************************/
 
 int
-cmi_sample(const double* x, int n, int f, uint32_t seed, int stream, int thin, double* rows, int cap)
+cmi_sample(const double* input, int length, int flags, uint32_t seed, int stream, int thin, double* rows, int capacity)
 {
-  cmi_model_t m;
+  cmi_model_t model;
   int status = CMI_INVALID;
-  if ((rows != NULL) && (stream >= 0) && (stream <= 3) && (thin >= 1) && (thin <= 128) && (seed != 0U) && cmi_read_model(&m, x, n, f))
+  const bool valid_stream = (stream >= 0) && (stream < STREAM_COUNT) && (seed != 0U);
+  if ((rows != NULL) && valid_stream && (thin >= 1) && (thin <= MAX_THIN) && cmi_read_model(&model, input, length, flags))
   {
     status = CMI_CAPACITY;
-    if (cap >= (m.width * KEEP))
+    if (capacity >= (model.width * CMI_KEEP))
     {
-      status = sample_chain(&m, f, seed, stream, thin, rows);
+      status = sample_chain(&model, flags, seed, stream, thin, rows);
     }
   }
   return status;
