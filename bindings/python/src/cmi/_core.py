@@ -1,102 +1,186 @@
+# Copyright 2026 Biglup Labs
+# SPDX-License-Identifier: Apache-2.0
 """Buffer management and sampler diagnostics for the simple C ABI."""
+
+# INCLUDES ********************************************************************
+
 import numpy as np
 from scipy.stats import norm, rankdata
+
 from ._native import ffi, lib
 
+# CONSTANTS *******************************************************************
+
 SEEDS = (19321, 53239, 81929, 114283)
+DYNAMICAL_PARAMETERS = ('kappa_ext', 'q', 'depletion')
+CALIBRATION_PARAMETERS = ('Wg', 'Wmu', 'n0', 'alpha')
+EXTRA_PARAMETERS = len(DYNAMICAL_PARAMETERS) + len(CALIBRATION_PARAMETERS)
+_DIMENSION_COUNT = 3
+_WEAK_CHANNELS = 2
+_DEFAULT_BINS = 15
+_SPLITS_PER_CHAIN = 2
+_BLOM_OFFSET = .375
+_BIWEIGHT_TUNING = 6
+_QUANTILES = (.16, .5, .84)
+_ERRORS = {
+    lib.CMI_INVALID: 'Invalid profile or parameter vector',
+    lib.CMI_INITIALIZATION_FAILED: 'Invalid sampler initialization',
+    lib.CMI_CAPACITY: 'Buffer capacity exceeded',
+    lib.CMI_NUMERIC: 'Nonfinite response'
+}
+
+# INTERNAL FUNCTIONS **********************************************************
 
 
-def _ptr(a):
-    return ffi.from_buffer('double[]', a)
+def _ptr(buffer):
+    """Borrow a contiguous double buffer for a native call."""
+    return ffi.from_buffer('double[]', buffer)
 
 
-def _check(rc):
-    if rc == lib.CMI_OK:
-        return
-    message = {
-        1: 'Invalid profile or parameter vector',
-        2: 'Invalid sampler initialization',
-        3: 'Buffer capacity exceeded',
-        4: 'Nonfinite response'
-    }
-    raise ValueError(message.get(rc, 'C core error'))
+def _check(status):
+    """Translate a native error code into a Python exception."""
+    if status != lib.CMI_OK:
+        raise ValueError(_ERRORS.get(status, 'C core error'))
+
+
+def _width(profile):
+    """Count parameters, projected and spherical masses and channel predictions."""
+    bins, apertures, velocities = dimensions(profile)
+    weak_annuli = bins - apertures - 1
+    observations = apertures + _WEAK_CHANNELS * weak_annuli + velocities
+    return bins + EXTRA_PARAMETERS + bins + velocities + observations
+
+
+def _rank_normalize(split):
+    """Pool split chains by column and map average tied ranks to Blom normal scores."""
+    pooled = split.reshape(-1, split.shape[-1])
+    ranks = rankdata(pooled, axis=0)
+    probabilities = (ranks - _BLOM_OFFSET) / (len(pooled) + 1 - 2 * _BLOM_OFFSET)
+    return norm.ppf(probabilities).reshape(split.shape)
+
+
+def _split_rhat(scores):
+    """Estimate R-hat and retain within-chain and pooled variances for bulk ESS."""
+    length = scores.shape[1]
+    within = scores.var(axis=1, ddof=1).mean(axis=0)
+    between = scores.mean(axis=1).var(axis=0, ddof=1)
+    pooled = within * (length - 1) / length + between
+    return np.sqrt(pooled / within), within, pooled
+
+
+def _autocovariance(scores):
+    """Average biased lag covariances across chains, padding to avoid FFT wraparound."""
+    length = scores.shape[1]
+    centered = scores - scores.mean(axis=1, keepdims=True)
+    spectrum = np.fft.rfft(centered, n=2 * length, axis=1)
+    products = np.fft.irfft(abs(spectrum)**2, axis=1)
+    return products[:, :length].mean(axis=0) / length
+
+
+def _bulk_ess(scores, within, pooled):
+    """Estimate effective draws from the initial positive, monotone lag pairs."""
+    chains, length, _ = scores.shape
+    correlation = 1 - (within - _autocovariance(scores)) / pooled
+    correlation[0] = 1
+    pairs = correlation[::2] + correlation[1::2]
+    monotone = np.maximum(0, np.minimum.accumulate(pairs, axis=0))
+    correlation_time = np.maximum(1, 2 * monotone.sum(axis=0) - 1)
+    return chains * length / correlation_time
+
+
+def _biweight(draws):
+    """Estimate marginal locations using unit scale for zero median absolute deviation."""
+    median = np.median(draws, axis=0)
+    deviation = abs(draws - median)
+    mad = np.median(deviation, axis=0)
+    distance = deviation / (_BIWEIGHT_TUNING * np.where(mad > 0, mad, 1))
+    weights = np.maximum(0, 1 - distance * distance)**2
+    return median + np.sum(weights * (draws - median), axis=0) / np.sum(weights, axis=0)
+
+
+def _column_diagnostics(chains, draws):
+    """Assign R-hat one and ESS zero to constant output columns."""
+    varying = np.ptp(draws, axis=0) > 0
+    rhat = np.ones(draws.shape[1])
+    bulk_ess = np.zeros(draws.shape[1])
+    rhat[varying], bulk_ess[varying] = diagnostics(chains[:, :, varying])
+    return rhat, bulk_ess
+
+
+# PUBLIC FUNCTIONS ************************************************************
+
+
+def require_unmasked(value):
+    """Reject missing measurements before conversion can expose their stored values."""
+    if np.ma.is_masked(value):
+        raise ValueError('Masked values are not supported')
+    if isinstance(value, (list, tuple)):
+        for item in value:
+            require_unmasked(item)
+
+
+def dimensions(profile):
+    """Read the convergence, aperture and velocity counts from the packed header."""
+    return tuple(map(int, profile[:_DIMENSION_COUNT]))
 
 
 def pack(e, ns, v, cal, obs, sd, fg, sigma):
-    e = np.asarray(e, dtype=float)
-    v = np.asarray(v, dtype=float)
-    if e.ndim != 1 or v.ndim != 1:
+    """Pack grids, calibration bounds, observations and errors for response preparation."""
+    require_unmasked((e, ns, v, cal, obs, sd, fg, sigma))
+    edges = np.asarray(e, dtype=float)
+    radii = np.asarray(v, dtype=float)
+    if edges.ndim != 1 or radii.ndim != 1:
         raise ValueError('Expected one-dimensional grids')
-    x = np.zeros(lib.CMI_MAX_INPUT)
-    data = np.concatenate(([len(e), ns, len(v), sigma, fg], e, cal.ravel(), obs, sd, v))
-    if len(data) > len(x):
+    header = [len(edges), ns, len(radii), sigma, fg]
+    data = np.concatenate((header, edges, cal.ravel(), obs, sd, radii))
+    profile = np.zeros(lib.CMI_MAX_INPUT)
+    if len(data) > len(profile):
         raise ValueError('Grid exceeds solver capacity')
-    x[:len(data)] = data
+    profile[:len(data)] = data
     length = ffi.new('int *')
-    _check(lib.cmi_prepare(_ptr(x), len(data), len(x), length))
-    return x[:length[0]]
-
-
-def _width(x):
-    k, ns, nv = map(int, x[:3])
-    return k + 7 + k + nv + ns + 2 * (k - ns - 1) + nv
+    _check(lib.cmi_prepare(_ptr(profile), len(data), len(profile), length))
+    return profile[:length[0]]
 
 
 def predict(x, z, flags):
-    z = np.ascontiguousarray(z, dtype=float)
+    """Evaluate the parameter vector and return the complete native row."""
+    require_unmasked((x, z))
+    parameters = np.require(z, dtype=float, requirements=['C', 'A'])
     row = np.empty(_width(x))
-    _check(lib.cmi_predict(_ptr(x), len(x), _ptr(z), z.size, flags, _ptr(row), row.size))
+    _check(lib.cmi_predict(_ptr(x), len(x), _ptr(parameters), parameters.size,
+                           flags, _ptr(row), row.size))
     return row
 
 
 def run(x, flags, thin):
-    y = np.empty((4, lib.CMI_KEEP, _width(x)))
-    for i, seed in enumerate(SEEDS):
-        _check(lib.cmi_sample(_ptr(x), len(x), flags, seed, i, thin, _ptr(y[i]), y[i].size))
-    if not np.isfinite(y).all():
+    """Sample one independent stream per seed, in seed order."""
+    require_unmasked(x)
+    chains = np.empty((len(SEEDS), lib.CMI_KEEP, _width(x)))
+    for stream, seed in enumerate(SEEDS):
+        draws = chains[stream]
+        _check(lib.cmi_sample(_ptr(x), len(x), flags, seed, stream, thin, _ptr(draws), draws.size))
+    if not np.isfinite(chains).all():
         raise ArithmeticError('Nonfinite result')
-    return y
+    return chains
 
 
 def diagnostics(values):
-    # Rank-normalized split R-hat including folded ranks. Bulk ESS uses
-    # the initial positive, monotone paired autocorrelation sequence.
-    split = values.reshape(8, 500, -1)
-    n = split.shape[1]
-
-    def ranks(a):
-        return norm.ppf(
-            (rankdata(a.reshape(-1, a.shape[-1]), axis=0) - .375) / (8 * n + .25)).reshape(a.shape)
-
-    def basic(z):
-        w = z.var(1, ddof=1).mean(0)
-        total = w * (n - 1) / n + z.mean(1).var(0, ddof=1)
-        return np.sqrt(total / w), w, total
-
-    z = ranks(split)
-    r, w, total = basic(z)
-    folded = basic(ranks(abs(split - np.median(split, axis=(0, 1)))))[0]
-    spectrum = np.fft.rfft(z - z.mean(1, keepdims=True), n=2 * n, axis=1)
-    acov = np.fft.irfft(abs(spectrum)**2, axis=1)[:, :n].mean(0) / n
-    rho = 1 - (w - acov) / total
-    rho[0] = 1
-    pairs = np.maximum(0, np.minimum.accumulate(rho[::2] + rho[1::2], axis=0))
-    ess = 8 * n / np.maximum(1, 2 * pairs.sum(0) - 1)
-    return np.maximum(r, folded), ess
+    """Return the larger rank or folded split R-hat and the rank-based bulk ESS."""
+    require_unmasked(values)
+    split = values.reshape(len(SEEDS) * _SPLITS_PER_CHAIN, lib.CMI_KEEP // _SPLITS_PER_CHAIN, -1)
+    scores = _rank_normalize(split)
+    rhat, within, pooled = _split_rhat(scores)
+    folded = abs(split - np.median(split, axis=(0, 1)))
+    folded_rhat, _, _ = _split_rhat(_rank_normalize(folded))
+    return np.maximum(rhat, folded_rhat), _bulk_ess(scores, within, pooled)
 
 
-def summary(y, k=15):
-    a = y.reshape(-1, y.shape[-1])
-    mid = np.median(a, axis=0)
-    r = abs(a - mid)
-    mad = np.median(r, axis=0)
-    u = r / (6 * np.where(mad > 0, mad, 1))
-    weights = np.maximum(0, 1 - u * u)**2
-    biweight = mid + np.sum(weights * (a - mid), axis=0) / np.sum(weights, axis=0)
-    varying = np.ptp(a, axis=0) > 0
-    rh = np.ones(len(mid))
-    ess = np.zeros(len(mid))
-    rh[varying], ess[varying] = diagnostics(y[:, :, varying])
-    return dict(quantiles=np.quantile(a, [.16, .5, .84], axis=0).T.tolist(),
-                biweight=biweight.tolist(), rhat=rh.tolist(), bulk_ess=ess.tolist(),
-                covariance=np.cov(a[:, :k + 7], rowvar=False).tolist())
+def summary(y, k=_DEFAULT_BINS):
+    """Summarize all output columns and restrict sample covariance to native parameters."""
+    require_unmasked(y)
+    draws = y.reshape(-1, y.shape[-1])
+    rhat, bulk_ess = _column_diagnostics(y, draws)
+    covariance = np.cov(draws[:, :k + EXTRA_PARAMETERS], rowvar=False)
+    return dict(quantiles=np.quantile(draws, _QUANTILES, axis=0).T.tolist(),
+                biweight=_biweight(draws).tolist(), rhat=rhat.tolist(),
+                bulk_ess=bulk_ess.tolist(), covariance=covariance.tolist())
