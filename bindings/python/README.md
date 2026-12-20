@@ -35,12 +35,44 @@ Each ratio compares posterior standard deviations in the same bin. Inspect rank-
 | --- | --- |
 | `load(path)` | Read a JSON profile or a LENSPROF 1 FITS table. |
 | `prepare(profile)` | Validate dimensions and precompute the response matrices. |
-| `predict(profile, parameters)` | Evaluate one point. See the runnable [two-bin example](examples/predict.py). |
-| `fit(profile, velocities=True, keep_draws=False)` | Estimate parameters, covariance, projected masses and optional dynamical masses. |
+| `predict(profile, parameters, *, velocities=True, exact_annuli=False)` | Evaluate one point. See the runnable [two-bin example](examples/predict.py). |
+| `fit(profile, *, velocities=True, keep_draws=False, exact_annuli=False)` | Estimate parameters, covariance, projected masses and optional dynamical masses. |
 | `score(result, truth)` | Evaluate relative absolute profile error and fractional uncertainty against a known truth vector. |
+| `velocity_error(amplitude, error, *, includes_projection)` | Return one final standard error in km/s. |
 
 Only calibrated radial profiles with independent measurement errors are supported. Supply the velocity channel for both runs. The included examples are synthetic. See the [method paper](https://arxiv.org/abs/2505.04694).
 
+## Choose annuli and prepare velocity errors
+
+The default lensing estimator uses discrete ring weights and averages the edge integrals. Pass `exact_annuli=True` to both `predict` and `fit` for continuous ring areas and the integral inside each area-weighted center. Both modes use the same continuous dynamical response for a given parameter vector. Changing the lensing likelihood can change a joint fit.
+
+```python
+from cmi import fit, load, predict, velocity_error
+
+profile = load("testdata/weak.json")
+parameters = load("testdata/manifest.json")["forward"]["parameters"]
+row = predict(profile, parameters, exact_annuli=True)
+joint = fit(profile, exact_annuli=True)
+assert velocity_error(600, 50, includes_projection=False) == 130
+assert velocity_error(600, 130, includes_projection=True) == 130
+```
+
+The two error calculations describe the same illustrative measurement in km/s. For a raw positive standard error, `False` adds 20% of the measured nonnegative amplitude in quadrature. For a final error that includes projection scatter, `True` returns the error unchanged. Check the data source before choosing. Store the final error in each amplitude pair. The solver never adjusts it automatically.
+
+## Calibration and halo models
+
+Use [distances and source weights](https://github.com/Biglup/cluster-mass-inversion/blob/main/docs/cosmology.md) from `cmi.cosmology.distances` and `cmi.cosmology.calibrate` for a flat matter and cosmological constant model. Supply separate source populations for shear and counts. The calibration intervals still require uncertainty estimates.
+
+For a [spherical NFW fit](https://github.com/Biglup/cluster-mass-inversion/blob/main/docs/halo.md), provide the critical volume density in 10¹⁴ h² solar masses/Mpc³ and the original profile normalization. Both additional convergence covariance matrices are required in the same disk and ring order as the inversion. The fit uses a fixed covariance and returns a conditional estimate.
+
+```python
+from cmi.halo import compose_covariance, fit_nfw
+
+covariance = compose_covariance(joint, lss=lss, intrinsic=intrinsic)
+halo = fit_nfw(joint, profile["edges"], rho_critical=rho_critical,
+               sigma_critical=profile["sigma"], lss=lss, intrinsic=intrinsic)
+```
+
 ## Verify a build
 
-From the repository root run `python3 bindings/python/tests/conformance.py` after installing with FITS support. To build both distribution archives and run isolated installation tests, use `bash scripts/bindings.sh` with the repository toolchain.
+From the repository root run `python3 bindings/python/tests/conformance.py` after installing with FITS support. Run `python3 bindings/python/tests/annuli.py` to compare lensing and dynamical predictions with independent NumPy and SciPy calculations. To build both distribution archives and run isolated installation tests, use `bash scripts/bindings.sh` with the repository toolchain.

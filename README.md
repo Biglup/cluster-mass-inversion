@@ -7,7 +7,7 @@
 <a href="https://github.com/Biglup/cluster-mass-inversion/actions/workflows/static-code-analysis.yml"><img alt="Static code analysis" src="https://github.com/Biglup/cluster-mass-inversion/actions/workflows/static-code-analysis.yml/badge.svg"></a>
 <a href="https://github.com/Biglup/cluster-mass-inversion/actions/workflows/release.yml"><img alt="Binding packages" src="https://github.com/Biglup/cluster-mass-inversion/actions/workflows/release.yml/badge.svg"></a>
 <a href="MISRA.md"><img alt="MISRA C 2012 scope" src="https://img.shields.io/badge/MISRA_C%3A2012-scan-007571"></a>
-<a href="NOTICE"><img alt="Licenses" src="https://img.shields.io/badge/license-Apache_2.0_%2B_BSD_3--Clause-365872"></a>
+<a href="LICENSE"><img alt="Apache License 2.0" src="https://img.shields.io/badge/license-Apache_2.0-365872"></a>
 </p>
 
 [Quick start](#quick-start) · [Bindings](#language-bindings) · [C API](#c-interface) · [Verification](#engineering-and-verification) · [Method](docs/architecture.md)
@@ -111,6 +111,7 @@ Include [cmi/cmi.h](lib/include/cmi/cmi.h), use `find_package(cmi CONFIG REQUIRE
 
 | Header | Responsibility |
 | --- | --- |
+| [cosmology.h](lib/include/cmi/cosmology.h) | Compute distances, critical densities and source efficiency moments |
 | [prepare.h](lib/include/cmi/simple/prepare.h) | Validate a compact profile and precompute spherical mass and potential responses in place |
 | [predict.h](lib/include/cmi/simple/predict.h) | Predict all observables for one parameter vector |
 | [sample.h](lib/include/cmi/simple/sample.h) | Produce 1,000 retained rows from one seeded chain |
@@ -128,11 +129,14 @@ Include [cmi/cmi.h](lib/include/cmi/cmi.h), use `find_package(cmi CONFIG REQUIRE
 
 ## Documentation
 
-- [Physical units, data layout and assumptions](docs/architecture.md)
+- [Physical units, data layout and velocity errors](docs/architecture.md)
+- [Distances and source calibration](docs/cosmology.md) and [annular integration choices](docs/annuli.md)
+- [Python covariance and spherical NFW fits](docs/halo.md)
+- [Published A2261 apertures and missing inputs](docs/reference-data.md)
 - [Synthetic data and numerical tolerances](testdata/README.md)
 - [Binding conventions](bindings/README.md) and [release process](docs/releases.md)
 - [Verification commands and limits](docs/assurance.md)
 
 ## License
 
-The [Apache-2.0 license](LICENSE) applies by default. Files marked BSD-3-Clause retain [their license](LICENSES/BSD-3-Clause.txt). Include both notices when distributing compiled packages. See [NOTICE](NOTICE).
+Biglup Labs distributes the C library and both bindings under the [Apache License 2.0](LICENSE). Each package includes the license and [attribution notices](NOTICE).

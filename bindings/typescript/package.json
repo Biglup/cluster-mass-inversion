@@ -5,7 +5,10 @@
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "files": [
-    "dist",
+    "dist/*.js",
+    "dist/*.d.ts",
+    "dist/LICENSE",
+    "dist/NOTICE",
     "examples",
     "README.md"
   ],
@@ -18,7 +21,7 @@
     "typescript": "^4.5.4"
   },
   "description": "Radial cluster mass inversion using gravitational lensing and escape velocities in WebAssembly.",
-  "license": "Apache-2.0 AND BSD-3-Clause",
+  "license": "Apache-2.0",
   "author": "Biglup Labs",
   "homepage": "https://github.com/Biglup/cluster-mass-inversion/tree/main/bindings/typescript",
   "repository": {

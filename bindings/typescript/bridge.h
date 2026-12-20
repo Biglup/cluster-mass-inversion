@@ -42,17 +42,26 @@ double* draw_buffer(void);
  */
 double* parameter_buffer(void);
 /**
- * \brief Expand n initialized doubles and remember the resulting length.
+ * \brief Expand the compact profile and retain its length in doubles.
  */
-int prepare(int n);
+int prepare(int input_length);
 /**
- * \brief Predict one row for n parameters and the requested model flags.
+ * \brief Predict one row for the supplied parameter count and model flags.
  */
-int projected(int n, int flags);
+int projected(int parameter_count, int flags);
 /**
  * \brief Fill the output workspace with a single seeded chain.
  */
 int solve(int flags, uint32_t seed, int stream, int thin);
+
+/**
+ * \brief Write comoving distance, angular diameter distance and critical density to the output.
+ */
+int distances(double z, double omega_m);
+/**
+ * \brief Read count redshifts then count weights and write the calibration to the output.
+ */
+int calibrate(double lens, int count, double omega_m, double reference);
 
 #ifdef __cplusplus
 }

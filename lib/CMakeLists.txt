@@ -1,5 +1,5 @@
 include(GNUInstallDirs)
-add_library(cmi src/prepare.c src/model.c src/sample.c)
+add_library(cmi src/prepare.c src/model.c src/sample.c src/cosmology.c)
 add_library(cmi::cmi ALIAS cmi)
 target_include_directories(cmi PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
@@ -16,5 +16,5 @@ install(EXPORT CMITargets NAMESPACE cmi:: FILE cmiConfig.cmake
 if(TESTING_ENABLED)
   add_subdirectory(tests)
 endif()
-install(FILES ../LICENSE ../NOTICE ../LICENSES/BSD-3-Clause.txt
+install(FILES ../LICENSE ../NOTICE
   DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/cmi)
