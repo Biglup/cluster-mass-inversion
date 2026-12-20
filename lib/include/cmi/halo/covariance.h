@@ -1,5 +1,6 @@
 /**
  * \file covariance.h
+ * \author Angel Castillo <angel.castillob@protonmail.com>
  * \brief Composition of convergence covariance matrices.
  *
  * \cond LICENSE
@@ -46,7 +47,14 @@ extern "C" {
  * \param[in] capacity Number of doubles available in output, at least bins squared.
  * \return CMI_OK, CMI_INVALID, CMI_CAPACITY or CMI_NUMERIC for a nonfinite sum.
  */
-int cmi_compose_covariance(const double* statistical, int parameters, const double* lss, const double* intrinsic, int bins, double* output, int capacity);
+int cmi_compose_covariance(
+  const double* statistical,
+  int           parameters,
+  const double* lss,
+  const double* intrinsic,
+  int           bins,
+  double*       output,
+  int           capacity);
 
 #ifdef __cplusplus
 }

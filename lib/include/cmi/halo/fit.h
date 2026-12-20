@@ -1,5 +1,6 @@
 /**
  * \file fit.h
+ * \author Angel Castillo <angel.castillob@protonmail.com>
  * \brief Conditional least-squares fits of spherical halos.
  *
  * \cond LICENSE
@@ -100,7 +101,14 @@ extern "C" {
  * \param[out] result Estimate and diagnostics on success, separate from all inputs.
  * \return CMI_OK, CMI_INVALID for invalid inputs or CMI_NUMERIC for nonfinite arithmetic or lack of convergence.
  */
-int cmi_fit_nfw(const double* edges, const double* observed, int bins, double rho_critical, double sigma_critical, const double* covariance, cmi_nfw_fit_t* result);
+int cmi_fit_nfw(
+  const double*  edges,
+  const double*  observed,
+  int            bins,
+  double         rho_critical,
+  double         sigma_critical,
+  const double*  covariance,
+  cmi_nfw_fit_t* result);
 
 #ifdef __cplusplus
 }

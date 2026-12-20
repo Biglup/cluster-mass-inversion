@@ -1,3 +1,7 @@
+# Author: Angel Castillo <angel.castillob@protonmail.com>
+# Copyright 2026 Biglup Labs
+# SPDX-License-Identifier: Apache-2.0
+
 """Regenerate the README figure with the installed cmi package and synthetic fixtures."""
 from pathlib import Path
 from math import log10

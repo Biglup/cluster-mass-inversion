@@ -1,5 +1,6 @@
 /**
  * \file calibration.h
+ * \author Angel Castillo <angel.castillob@protonmail.com>
  * \brief Lensing calibration in a flat matter and Lambda universe.
  *
  * \cond LICENSE
@@ -83,7 +84,14 @@ extern "C" {
  * \param[out] result Calibration on success.
  * \return CMI_OK, CMI_INVALID or CMI_NUMERIC on integration or range failure.
  */
-int cmi_calibrate(double lens, const double* redshifts, const double* weights, int count, double omega_m, double reference, cmi_calibration_t* result);
+int cmi_calibrate(
+  double             lens,
+  const double*      redshifts,
+  const double*      weights,
+  int                count,
+  double             omega_m,
+  double             reference,
+  cmi_calibration_t* result);
 
 #ifdef __cplusplus
 }

@@ -1,5 +1,6 @@
 /**
  * \file fit.c
+ * \author Angel Castillo <angel.castillob@protonmail.com>
  * \brief Bounded least-squares estimation of spherical NFW halos.
  *
  * \cond LICENSE
@@ -32,9 +33,9 @@ typedef struct
 {
     const double* edges;
     const double* observed;
-    int bins;
-    double rho_critical;
-    double sigma_critical;
+    int           bins;
+    double        rho_critical;
+    double        sigma_critical;
     const double* lower;
 } fit_data_t;
 
@@ -62,6 +63,7 @@ static bool
 valid_observations(const double* observed, int bins)
 {
   bool valid = true;
+
   for (int i = 0; i < bins; i++)
   {
     if (!((observed[i] >= 0.0) && (observed[i] <= 5.0)))
@@ -70,6 +72,7 @@ valid_observations(const double* observed, int bins)
       break;
     }
   }
+
   return valid;
 }
 
@@ -80,16 +83,20 @@ static double
 whiten(const fit_data_t* data, double* values)
 {
   double norm = 0.0;
+
   for (int i = 0; i < data->bins; i++)
   {
     const int row = i * data->bins;
+
     for (int j = 0; j < i; j++)
     {
       values[i] -= data->lower[row + j] * values[j];
     }
+
     values[i] /= data->lower[row + i];
-    norm = cmi_hypot(norm, values[i]);
+    norm       = cmi_hypot(norm, values[i]);
   }
+
   return norm;
 }
 
@@ -99,7 +106,8 @@ whiten(const fit_data_t* data, double* values)
 static int
 predict(const fit_data_t* data, double mass, double concentration, double* model)
 {
-  return cmi_nfw_kappa(data->edges, data->bins, mass, concentration, data->rho_critical, data->sigma_critical, model, CMI_NFW_MAX_BINS);
+  return cmi_nfw_kappa(
+    data->edges, data->bins, mass, concentration, data->rho_critical, data->sigma_critical, model, CMI_NFW_MAX_BINS);
 }
 
 /**
@@ -110,18 +118,22 @@ evaluate(const fit_data_t* data, cmi_nfw_fit_t* result, double* norm)
 {
   int status = predict(data, result->mass_200c, result->concentration_200c, result->kappa);
   result->evaluations++;
+
   if (status == CMI_OK)
   {
     for (int i = 0; i < data->bins; i++)
     {
       result->whitened_residuals[i] = data->observed[i] - result->kappa[i];
     }
+
     *norm = whiten(data, result->whitened_residuals);
+
     if (!finite_num(*norm))
     {
       status = CMI_NUMERIC;
     }
   }
+
   return status;
 }
 
@@ -132,7 +144,9 @@ static double
 project(const coordinate_t* parameter, double step)
 {
   static const double endpoint_tolerance = 1.e-11;
+
   double value;
+
   if (step <= (cmi_log(parameter->minimum / parameter->value) + endpoint_tolerance))
   {
     value = parameter->minimum;
@@ -145,6 +159,7 @@ project(const coordinate_t* parameter, double step)
   {
     value = parameter->value * cmi_exp(step);
   }
+
   return value;
 }
 
@@ -155,34 +170,43 @@ static int
 derivative(const fit_data_t* data, const cmi_nfw_fit_t* result, bool vary_mass, coordinate_t* parameter, double* column)
 {
   static const double increment = 1.e-5;
-  const double low = project(parameter, -increment);
-  const double high = project(parameter, increment);
+
+  const double low   = project(parameter, -increment);
+  const double high  = project(parameter, increment);
   const double width = cmi_log(high / low);
-  double previous[CMI_NFW_MAX_BINS];
+  double       previous[CMI_NFW_MAX_BINS];
+
   int status = predict(data, vary_mass ? low : result->mass_200c, vary_mass ? result->concentration_200c : low, previous);
+
   if (status == CMI_OK)
   {
     status = predict(data, vary_mass ? high : result->mass_200c, vary_mass ? result->concentration_200c : high, column);
   }
+
   if (status == CMI_OK)
   {
     for (int i = 0; i < data->bins; i++)
     {
       column[i] = (column[i] - previous[i]) / width;
     }
+
     parameter->scale = whiten(data, column);
-    status = CMI_NUMERIC;
+    status           = CMI_NUMERIC;
+
     if ((parameter->scale > 0.0) && finite_num(parameter->scale))
     {
       parameter->projection = 0.0;
+
       for (int i = 0; i < data->bins; i++)
       {
-        column[i] /= parameter->scale;
+        column[i]             /= parameter->scale;
         parameter->projection += column[i] * result->whitened_residuals[i];
       }
+
       status = finite_num(parameter->projection) ? CMI_OK : CMI_NUMERIC;
     }
   }
+
   return status;
 }
 
@@ -197,10 +221,12 @@ derivative(const fit_data_t* data, const cmi_nfw_fit_t* result, bool vary_mass, 
 static bool
 stationary(const coordinate_t* parameter, double norm)
 {
-  static const double relative_step = 1.e-12;
+  static const double relative_step     = 1.e-12;
   static const double angular_tolerance = 1.e-7;
-  const double roundoff = 8.0 * cmi_sqrt(DBL_EPSILON * norm) * cmi_sqrt(parameter->scale);
+
+  const double roundoff  = 8.0 * cmi_sqrt(DBL_EPSILON * norm) * cmi_sqrt(parameter->scale);
   const double tolerance = (relative_step * parameter->scale) + (angular_tolerance * norm) + roundoff;
+
   return ((parameter->value <= parameter->minimum) || (parameter->projection >= -tolerance)) &&
     ((parameter->value >= parameter->maximum) || (parameter->projection <= tolerance));
 }
@@ -213,18 +239,29 @@ stationary(const coordinate_t* parameter, double norm)
  * concentration optimum, then minimize along the resulting face in mass.
  */
 static int
-trial(const fit_data_t* data, const coordinate_t* mass, const coordinate_t* concentration, double correlation, double damping, cmi_nfw_fit_t* result, double* norm)
+trial(
+  const fit_data_t*   data,
+  const coordinate_t* mass,
+  const coordinate_t* concentration,
+  double              correlation,
+  double              damping,
+  cmi_nfw_fit_t*      result,
+  double*             norm)
 {
-  const double diagonal = 1.0 + damping;
+  const double diagonal    = 1.0 + damping;
   const double determinant = (diagonal - correlation) * (diagonal + correlation);
-  const double free_mass = ((diagonal * mass->projection) - (correlation * concentration->projection)) / determinant;
+
+  const double free_mass    = ((diagonal * mass->projection) - (correlation * concentration->projection)) / determinant;
   const double bounded_mass = project(mass, free_mass / mass->scale);
-  const double mass_step = mass->scale * cmi_log(bounded_mass / mass->value);
-  const double conditional = (concentration->projection - (correlation * mass_step)) / diagonal;
+
+  const double mass_step     = mass->scale * cmi_log(bounded_mass / mass->value);
+  const double conditional   = (concentration->projection - (correlation * mass_step)) / diagonal;
   result->concentration_200c = project(concentration, conditional / concentration->scale);
+
   const double concentration_step = concentration->scale * cmi_log(result->concentration_200c / concentration->value);
-  const double adjusted = (mass->projection - (correlation * concentration_step)) / diagonal;
-  result->mass_200c = project(mass, adjusted / mass->scale);
+  const double adjusted           = (mass->projection - (correlation * concentration_step)) / diagonal;
+  result->mass_200c               = project(mass, adjusted / mass->scale);
+
   return evaluate(data, result, norm);
 }
 
@@ -232,24 +269,36 @@ trial(const fit_data_t* data, const coordinate_t* mass, const coordinate_t* conc
  * \brief Accept only a strict reduction, increasing damping on each rejected step.
  */
 static int
-advance(const fit_data_t* data, const coordinate_t* mass, const coordinate_t* concentration, double correlation, double* damping, cmi_nfw_fit_t* result, double* norm)
+advance(
+  const fit_data_t*   data,
+  const coordinate_t* mass,
+  const coordinate_t* concentration,
+  double              correlation,
+  double*             damping,
+  cmi_nfw_fit_t*      result,
+  double*             norm)
 {
   static const double minimum_damping = 1.e-10;
-  static const int max_trials = 24;
+  static const int    max_trials      = 24;
+
   int status = CMI_NUMERIC;
+
   for (int i = 0; i < max_trials; i++)
   {
     double candidate = 0.0;
-    status = trial(data, mass, concentration, correlation, *damping, result, &candidate);
+    status           = trial(data, mass, concentration, correlation, *damping, result, &candidate);
+
     if ((status != CMI_OK) || (candidate < *norm))
     {
-      *norm = candidate;
+      *norm    = candidate;
       *damping = ((*damping * 0.1) > minimum_damping) ? (*damping * 0.1) : minimum_damping;
       break;
     }
-    status = CMI_NUMERIC;
+
+    status    = CMI_NUMERIC;
     *damping *= 10.0;
   }
+
   return status;
 }
 
@@ -260,14 +309,17 @@ static int
 active_bound(const coordinate_t* parameter)
 {
   int active = 0;
+
   if (parameter->value <= parameter->minimum)
   {
     active = -1;
   }
+
   if (parameter->value >= parameter->maximum)
   {
     active = 1;
   }
+
   return active;
 }
 
@@ -278,41 +330,54 @@ static int
 minimize(const fit_data_t* data, cmi_nfw_fit_t* result, double* norm)
 {
   static const int max_iterations = 200;
-  coordinate_t mass = { 10.0, 1.0, 100.0, 0.0, 0.0 };
+
+  coordinate_t mass          = { 10.0, 1.0, 100.0, 0.0, 0.0 };
   coordinate_t concentration = { 4.0, 0.1, 10.0, 0.0, 0.0 };
-  double damping = 1.e-3;
-  result->mass_200c = mass.value;
+  double       damping       = 1.e-3;
+
+  result->mass_200c          = mass.value;
   result->concentration_200c = concentration.value;
-  result->evaluations = 0;
-  int status = evaluate(data, result, norm);
+  result->evaluations        = 0;
+
+  int  status    = evaluate(data, result, norm);
   bool converged = false;
+
   for (int i = 0; (i < max_iterations) && (status == CMI_OK); i++)
   {
     double first[CMI_NFW_MAX_BINS];
     double second[CMI_NFW_MAX_BINS];
-    mass.value = result->mass_200c;
+
+    mass.value          = result->mass_200c;
     concentration.value = result->concentration_200c;
+
     status = derivative(data, result, true, &mass, first);
+
     if (status == CMI_OK)
     {
       status = derivative(data, result, false, &concentration, second);
     }
+
     if (status == CMI_OK)
     {
       double correlation = 0.0;
+
       result->evaluations += 4;
+
       if (stationary(&mass, *norm) && stationary(&concentration, *norm))
       {
         converged = true;
         break;
       }
+
       for (int j = 0; j < data->bins; j++)
       {
         correlation += first[j] * second[j];
       }
+
       status = advance(data, &mass, &concentration, correlation, &damping, result, norm);
     }
   }
+
   if (converged)
   {
     result->active_bounds[0] = active_bound(&mass);
@@ -322,37 +387,54 @@ minimize(const fit_data_t* data, cmi_nfw_fit_t* result, double* norm)
   {
     status = (status == CMI_OK) ? CMI_NUMERIC : status;
   }
+
   return status;
 }
 
 /* PUBLIC FUNCTIONS *************************************************************/
 
 int
-cmi_fit_nfw(const double* edges, const double* observed, int bins, double rho_critical, double sigma_critical, const double* covariance, cmi_nfw_fit_t* result)
+cmi_fit_nfw(
+  const double*  edges,
+  const double*  observed,
+  int            bins,
+  double         rho_critical,
+  double         sigma_critical,
+  const double*  covariance,
+  cmi_nfw_fit_t* result)
 {
   int status = CMI_INVALID;
-  if ((edges != NULL) && (observed != NULL) && (covariance != NULL) && (result != NULL) && (bins >= 3) && (bins <= CMI_NFW_MAX_BINS) && valid_observations(observed, bins))
+
+  if (
+    (edges != NULL) && (observed != NULL) && (covariance != NULL) && (result != NULL) && (bins >= 3) &&
+    (bins <= CMI_NFW_MAX_BINS) && valid_observations(observed, bins))
   {
-    double lower[CMI_NFW_MAX_BINS * CMI_NFW_MAX_BINS];
+    double           lower[CMI_NFW_MAX_BINS * CMI_NFW_MAX_BINS];
     const fit_data_t data = { edges, observed, bins, rho_critical, sigma_critical, lower };
-    double norm = 0.0;
+    double           norm = 0.0;
+
     status = cmi_cholesky(covariance, bins, lower);
+
     if (status == CMI_OK)
     {
       status = minimize(&data, result, &norm);
     }
+
     if (status == CMI_OK)
     {
       cmi_nfw_profile_t profile;
+
       status = cmi_nfw_profile(edges[0], result->mass_200c, result->concentration_200c, rho_critical, &profile);
+
       if (status == CMI_OK)
       {
         result->radius_200c = profile.radius_200c;
-        result->dof = bins - 2;
-        result->chi2 = cmi_square(norm);
-        status = finite_num(result->chi2) ? CMI_OK : CMI_NUMERIC;
+        result->dof         = bins - 2;
+        result->chi2        = cmi_square(norm);
+        status              = finite_num(result->chi2) ? CMI_OK : CMI_NUMERIC;
       }
     }
   }
+
   return status;
 }

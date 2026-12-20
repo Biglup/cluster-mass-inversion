@@ -1,5 +1,6 @@
 /**
  * \file flags.h
+ * \author Angel Castillo <angel.castillob@protonmail.com>
  * \brief Independent option bits for prediction and sampling.
  *
  * \cond LICENSE

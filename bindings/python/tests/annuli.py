@@ -1,5 +1,7 @@
+# Author: Angel Castillo <angel.castillob@protonmail.com>
 # Copyright 2026 Biglup Labs
 # SPDX-License-Identifier: Apache-2.0
+
 """Independent lensing, Abel mass, escape amplitude and profile uncertainty checks."""
 
 # INCLUDES ********************************************************************

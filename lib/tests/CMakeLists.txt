@@ -1,3 +1,7 @@
+# Author: Angel Castillo <angel.castillob@protonmail.com>
+# Copyright 2026 Biglup Labs
+# SPDX-License-Identifier: Apache-2.0
+
 find_package(Python3 COMPONENTS Interpreter REQUIRED)
 set(FIXTURE "${CMAKE_CURRENT_BINARY_DIR}/fixture.h")
 add_custom_command(OUTPUT "${FIXTURE}"

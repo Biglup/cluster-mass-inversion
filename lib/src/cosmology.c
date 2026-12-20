@@ -1,5 +1,6 @@
 /**
  * \file cosmology.c
+ * \author Angel Castillo <angel.castillob@protonmail.com>
  * \brief Distances and source calibration following Umetsu et al. (2025), equations 1, 5 to 7 and 37.
  *
  * \cond LICENSE
@@ -24,11 +25,11 @@
 
 /* CONSTANTS ********************************************************************/
 
-static const double speed_km_s = 299792.458;
-static const double hubble_per_h = 100.0;
+static const double speed_km_s            = 299792.458;
+static const double hubble_per_h          = 100.0;
 static const double gravity_per_mass_unit = 4.30091727003628e5;
-static const double cosmology_pi = 3.14159265358979323846;
-static const double max_redshift = 20000.0;
+static const double cosmology_pi          = 3.14159265358979323846;
+static const double max_redshift          = 20000.0;
 
 /* STATIC FUNCTIONS *************************************************************/
 
@@ -39,6 +40,7 @@ static double
 integrand(double x, double omega_m)
 {
   const double cube = x * x * x;
+
   return 2.0 / cmi_sqrt(omega_m + ((1.0 - omega_m) * cube * cube));
 }
 
@@ -48,19 +50,24 @@ integrand(double x, double omega_m)
 static double
 integrate_distance(double lower, double width, double omega_m, int panels)
 {
-  static const double nodes[4] = { .1834346424956498, .5255324099163290, .7966664774136267, .9602898564975362 };
+  static const double nodes[4]   = { .1834346424956498, .5255324099163290, .7966664774136267, .9602898564975362 };
   static const double weights[4] = { .3626837833783620, .3137066458778873, .2223810344533745, .1012285362903763 };
+
   const double half = width / (2.0 * (double)panels);
-  double sum = 0.0;
+  double       sum  = 0.0;
+
   for (int i = 0; i < panels; i++)
   {
     const double center = lower + (((2.0 * (double)i) + 1.0) * half);
+
     for (int j = 0; j < 4; j++)
     {
       const double offset = half * nodes[j];
+
       sum += weights[j] * (integrand(center - offset, omega_m) + integrand(center + offset, omega_m));
     }
   }
+
   return half * sum;
 }
 
@@ -71,24 +78,30 @@ static double
 comoving_distance(double start, double end, double omega_m)
 {
   static const double relative_tolerance = 1.e-12;
-  static const int max_panels = 2048;
+  static const int    max_panels         = 2048;
+
   const double start_root = cmi_sqrt(1.0 + start);
-  const double end_root = cmi_sqrt(1.0 + end);
-  const double width = (end - start) / (start_root * end_root * (start_root + end_root));
+  const double end_root   = cmi_sqrt(1.0 + end);
+  const double width      = (end - start) / (start_root * end_root * (start_root + end_root));
+
   double previous = integrate_distance(1.0 / end_root, width, omega_m, 1);
   double distance = 0.0;
+
   for (int panels = 2; panels <= max_panels; panels *= 2)
   {
-    const double current = integrate_distance(1.0 / end_root, width, omega_m, panels);
-    const double change = current - previous;
+    const double current   = integrate_distance(1.0 / end_root, width, omega_m, panels);
+    const double change    = current - previous;
     const double tolerance = current * relative_tolerance;
+
     if ((change >= -tolerance) && (change <= tolerance))
     {
       distance = (speed_km_s / hubble_per_h) * current;
       break;
     }
+
     previous = current;
   }
+
   return distance;
 }
 
@@ -99,6 +112,7 @@ static double
 weight_scale(const double* redshifts, const double* weights, int count)
 {
   double scale = 0.0;
+
   for (int i = 0; i < count; i++)
   {
     if (!((redshifts[i] >= 0.0) && (redshifts[i] <= max_redshift) && (weights[i] >= 0.0) && finite_num(weights[i])))
@@ -106,11 +120,13 @@ weight_scale(const double* redshifts, const double* weights, int count)
       scale = 0.0;
       break;
     }
+
     if (weights[i] > scale)
     {
       scale = weights[i];
     }
   }
+
   return scale;
 }
 
@@ -121,6 +137,7 @@ static double
 efficiency(double lens, double source, double omega_m, double comoving)
 {
   const double separation = comoving_distance(lens, source, omega_m);
+
   return separation / (comoving + separation);
 }
 
@@ -128,36 +145,51 @@ efficiency(double lens, double source, double omega_m, double comoving)
  * \brief Keep foreground weights in both denominators and identify background sources before rounding.
  */
 static int
-moments(double lens, const double* redshifts, const double* weights, int count, double omega_m, double comoving, cmi_calibration_t* result)
+moments(
+  double             lens,
+  const double*      redshifts,
+  const double*      weights,
+  int                count,
+  double             omega_m,
+  double             comoving,
+  cmi_calibration_t* result)
 {
-  const double scale = weight_scale(redshifts, weights, count);
-  double total = 0.0;
-  double first = 0.0;
-  double second = 0.0;
-  bool has_background = false;
-  int status = (scale > 0.0) ? CMI_OK : CMI_INVALID;
+  const double scale          = weight_scale(redshifts, weights, count);
+  double       total          = 0.0;
+  double       first          = 0.0;
+  double       second         = 0.0;
+  bool         has_background = false;
+  int          status         = (scale > 0.0) ? CMI_OK : CMI_INVALID;
+
   for (int i = 0; (i < count) && (status == CMI_OK); i++)
   {
     const double weight = weights[i] / scale;
+
     total += weight;
+
     if ((redshifts[i] > lens) && (weights[i] > 0.0))
     {
       const double beta = efficiency(lens, redshifts[i], omega_m, comoving);
+
       has_background = true;
+
       if ((beta <= 0.0) || (weight <= 0.0))
       {
         status = CMI_NUMERIC;
       }
-      first += weight * beta;
+
+      first  += weight * beta;
       second += weight * beta * beta;
     }
   }
+
   if (status == CMI_OK)
   {
-    status = has_background ? CMI_OK : CMI_INVALID;
-    result->beta = first / total;
+    status        = has_background ? CMI_OK : CMI_INVALID;
+    result->beta  = first / total;
     result->beta2 = second / total;
   }
+
   return status;
 }
 
@@ -167,21 +199,25 @@ moments(double lens, const double* redshifts, const double* weights, int count, 
 static int
 normalize(double angular_diameter, cmi_calibration_t* result)
 {
-  const double reference = result->beta_reference;
+  const double reference     = result->beta_reference;
   const double surface_scale = (speed_km_s * speed_km_s) / (4.0 * cosmology_pi * gravity_per_mass_unit);
-  int status = CMI_NUMERIC;
+  int          status        = CMI_NUMERIC;
+
   if (((angular_diameter * reference) > (surface_scale / DBL_MAX)) && (result->beta > 0.0) && (result->beta2 >= DBL_MIN))
   {
     const double ratio = (result->beta2 / result->beta) / result->beta;
+
     result->sigma_critical = surface_scale / (angular_diameter * reference);
-    result->w = result->beta / reference;
-    result->w2 = result->beta2 / (reference * reference);
-    result->fg = (ratio > 1.0) ? ratio : 1.0;
+    result->w              = result->beta / reference;
+    result->w2             = result->beta2 / (reference * reference);
+    result->fg             = (ratio > 1.0) ? ratio : 1.0;
+
     if (finite_num(ratio) && finite_num(result->sigma_critical) && finite_num(result->w2))
     {
       status = CMI_OK;
     }
   }
+
   return status;
 }
 
@@ -191,35 +227,52 @@ int
 cmi_distances(double z, double omega_m, cmi_distances_t* result)
 {
   int status = CMI_INVALID;
+
   if ((result != NULL) && (z >= 0.0) && (z <= max_redshift) && (omega_m >= 0.0) && (omega_m <= 1.0))
   {
-    const double factor = 1.0 + z;
+    const double factor            = 1.0 + z;
     const double expansion_squared = (omega_m * factor * factor * factor) + (1.0 - omega_m);
-    result->comoving = comoving_distance(0.0, z, omega_m);
+
+    result->comoving         = comoving_distance(0.0, z, omega_m);
     result->angular_diameter = result->comoving / factor;
     result->rho_critical = (3.0 * hubble_per_h * hubble_per_h * expansion_squared) / (8.0 * cosmology_pi * gravity_per_mass_unit);
-    status = ((z == 0.0) || (result->comoving > 0.0)) ? CMI_OK : CMI_NUMERIC;
+    status               = ((z == 0.0) || (result->comoving > 0.0)) ? CMI_OK : CMI_NUMERIC;
   }
+
   return status;
 }
 
 int
-cmi_calibrate(double lens, const double* redshifts, const double* weights, int count, double omega_m, double reference, cmi_calibration_t* result)
+cmi_calibrate(
+  double             lens,
+  const double*      redshifts,
+  const double*      weights,
+  int                count,
+  double             omega_m,
+  double             reference,
+  cmi_calibration_t* result)
 {
   int status = CMI_INVALID;
-  if ((result != NULL) && (redshifts != NULL) && (weights != NULL) && (count > 0) && (lens > 0.0) && (reference > lens) && (reference <= max_redshift))
+
+  if (
+    (result != NULL) && (redshifts != NULL) && (weights != NULL) && (count > 0) && (lens > 0.0) && (reference > lens) &&
+    (reference <= max_redshift))
   {
     cmi_distances_t geometry;
+
     status = cmi_distances(lens, omega_m, &geometry);
+
     if (status == CMI_OK)
     {
       status = moments(lens, redshifts, weights, count, omega_m, geometry.comoving, result);
     }
+
     if (status == CMI_OK)
     {
       result->beta_reference = efficiency(lens, reference, omega_m, geometry.comoving);
-      status = normalize(geometry.angular_diameter, result);
+      status                 = normalize(geometry.angular_diameter, result);
     }
   }
+
   return status;
 }

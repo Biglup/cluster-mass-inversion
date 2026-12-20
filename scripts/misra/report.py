@@ -1,5 +1,8 @@
-"""Render one successful scan and an optional rule inventory without licensed descriptions."""
+# Author: Angel Castillo <angel.castillob@protonmail.com>
+# Copyright 2026 Biglup Labs
 # SPDX-License-Identifier: Apache-2.0
+
+"""Render one successful scan and an optional rule inventory without licensed descriptions."""
 from pathlib import Path
 import argparse
 import re

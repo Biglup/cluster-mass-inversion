@@ -1,4 +1,5 @@
 /**
+ * @author Angel Castillo <angel.castillob@protonmail.com>
  * Copyright 2026 Biglup Labs
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -200,6 +201,7 @@ function checkDimensions(profile: Profile): void {
   const bins = profile.edges.length;
   const velocities = profile.velocity_radii.length;
   const weakAnnuli = bins - profile.aperture.length - 1;
+
   if (
     bins > MAX_BINS ||
     velocities > MAX_VELOCITIES ||
@@ -216,10 +218,12 @@ function checkDimensions(profile: Profile): void {
 function encode(profile: Profile): number[] {
   checkFields(profile);
   checkDimensions(profile);
+
   const rows = [...profile.aperture, ...profile.shear, ...profile.counts, ...profile.amplitude];
   if ([...profile.calibration, ...rows].some((pair) => !Array.isArray(pair) || pair.length !== 2)) {
     throw new TypeError('Expected pairs');
   }
+
   const data = [
     profile.edges.length,
     profile.aperture.length,
@@ -232,6 +236,7 @@ function encode(profile: Profile): number[] {
     ...rows.map(([, error]) => error),
     ...profile.velocity_radii,
   ];
+
   if (!data.every(Number.isFinite)) throw new RangeError('Invalid profile numbers');
   return data;
 }
@@ -247,6 +252,7 @@ function modelFlags(profile: Profile, options: AnnularOptions): number {
   ) {
     throw new TypeError('Expected a boolean exactAnnuli option');
   }
+
   return (profile.fixed ? 0 : FREE_CALIBRATION) | (options.exactAnnuli ? EXACT_ANNULI : 0);
 }
 
@@ -254,6 +260,7 @@ function modelFlags(profile: Profile, options: AnnularOptions): number {
 async function instantiate(): Promise<Core> {
   const bytes = Uint8Array.from(atob(wasm), (c) => c.charCodeAt(0));
   const { log, log1p, pow, exp, expm1, atan, atanh, atan2, hypot, cos } = Math;
+
   const instance = await WebAssembly.instantiate(bytes, {
     env: {
       cmi_log: log,
@@ -268,6 +275,7 @@ async function instantiate(): Promise<Core> {
       cmi_cos: cos,
     },
   });
+
   return instance.instance.exports as unknown as Core;
 }
 
@@ -277,10 +285,12 @@ async function prepare(profile: Profile): Promise<Prepared> {
   const lib = await instantiate();
   new Float64Array(lib.memory.buffer, lib.input_buffer(), input.length).set(input);
   check(lib.prepare(input.length));
+
   const [bins, apertures, velocities] = input;
   const parameters = bins + DYNAMICAL_PARAMETERS + CALIBRATION_PARAMETERS;
   const observations = apertures + 2 * (bins - apertures - 1) + velocities;
   const width = parameters + bins + velocities + observations;
+
   return { lib, width, bins, velocities, parameters };
 }
 
@@ -288,6 +298,7 @@ async function prepare(profile: Profile): Promise<Prepared> {
 function quantile(sorted: Float64Array, probability: number): number {
   const position = probability * (sorted.length - 1);
   const lower = Math.floor(position);
+
   return sorted[lower] + (position - lower) * (sorted[lower + 1] - sorted[lower]);
 }
 
@@ -297,12 +308,15 @@ function biweight(series: Float64Array, median: number): number {
   const scale = BIWEIGHT_TUNING * (quantile(deviation, 0.5) || 1);
   let totalWeight = 0;
   let offset = 0;
+
   for (const value of series) {
     const distance = (value - median) / scale;
     const weight = Math.max(0, 1 - distance * distance) ** 2;
+
     totalWeight += weight;
     offset += weight * (value - median);
   }
+
   return median + offset / totalWeight;
 }
 
@@ -310,23 +324,29 @@ function biweight(series: Float64Array, median: number): number {
 function dispersion(series: Float64Array) {
   const means = new Float64Array(SPLIT_COUNT);
   let average = 0;
+
   for (let index = 0; index < series.length; index++) {
     average += series[index] / series.length;
     means[Math.floor(index / SPLIT_LENGTH)] += series[index] / SPLIT_LENGTH;
   }
+
   let total = 0;
   let within = 0;
   let between = 0;
+
   for (let index = 0; index < series.length; index++) {
     total += (series[index] - average) ** 2;
     within += (series[index] - means[Math.floor(index / SPLIT_LENGTH)]) ** 2;
   }
+
   for (const mean of means) between += (mean - average) ** 2;
+
   const withinVariance = within / (SPLIT_COUNT * (SPLIT_LENGTH - 1));
   const betweenVariance = between / (SPLIT_COUNT - 1);
   const split = within > 0
     ? Math.sqrt((SPLIT_LENGTH - 1) / SPLIT_LENGTH + betweenVariance / withinVariance)
     : null;
+
   return { sd: Math.sqrt(total / (series.length - 1)), split };
 }
 
@@ -335,6 +355,7 @@ function summarize(draws: Float64Array, width: number, column: number): Estimate
   const series = Float64Array.from({ length: TOTAL_DRAWS }, (_, row) => draws[width * row + column]);
   const sorted = series.slice().sort();
   const { sd, split } = dispersion(series);
+
   return {
     center: biweight(series, quantile(sorted, 0.5)),
     sd,
@@ -350,12 +371,14 @@ function sample(input: Prepared, flags: number, tick: (done: number) => void): F
   const draws = new Float64Array(TOTAL_DRAWS * width);
   const chainLength = DRAWS_PER_CHAIN * width;
   const completed = flags & VELOCITIES ? SEEDS.length : 0;
+
   for (const [stream, seed] of SEEDS.entries()) {
     check(lib.solve(flags, seed, stream, THINNING));
     const chain = new Float64Array(lib.memory.buffer, lib.draw_buffer(), chainLength);
     draws.set(chain, stream * chainLength);
     tick(completed + stream + 1);
   }
+
   return draws;
 }
 
@@ -364,11 +387,13 @@ function activeParameters(summary: Estimate[], input: Prepared, flags: number): 
   const calibration = input.bins + DYNAMICAL_PARAMETERS;
   const active = summary.slice(0, flags & VELOCITIES ? calibration : input.bins);
   if (flags & FREE_CALIBRATION) active.push(...summary.slice(calibration, input.parameters));
+
   for (const estimate of active) {
     if (![estimate.center, estimate.sd, estimate.split].every(Number.isFinite)) {
       throw new Error('Invalid or constant sampled parameter');
     }
   }
+
   return active;
 }
 
@@ -376,21 +401,25 @@ function activeParameters(summary: Estimate[], input: Prepared, flags: number): 
 function sampleCovariance(draws: Float64Array, width: number, bins: number): number[][] {
   const means = new Float64Array(bins);
   const covariance = Array.from({ length: bins }, () => Array<number>(bins).fill(0));
+
   for (let row = 0; row < draws.length; row += width) {
     for (let i = 0; i < bins; i++) means[i] += draws[row + i] / TOTAL_DRAWS;
   }
+
   for (let row = 0; row < draws.length; row += width) {
     for (let i = 0; i < bins; i++) {
       const delta = draws[row + i] - means[i];
       for (let j = 0; j <= i; j++) covariance[i][j] += delta * (draws[row + j] - means[j]);
     }
   }
+
   for (let i = 0; i < bins; i++) {
     for (let j = 0; j <= i; j++) {
       covariance[i][j] /= TOTAL_DRAWS - 1;
       covariance[j][i] = covariance[i][j];
     }
   }
+
   return covariance;
 }
 
@@ -400,9 +429,11 @@ function run(input: Prepared, flags: number, tick: (done: number) => void): Fit 
   const draws = sample(input, flags, tick);
   const summary = Array.from({ length: width }, (_, column) => summarize(draws, width, column));
   const active = activeParameters(summary, input, flags);
+
   const joint = (flags & VELOCITIES) !== 0;
   const sphericalStart = parameters + bins;
   const channelStart = sphericalStart + velocities;
+
   return {
     density: summary.slice(0, bins),
     covariance: sampleCovariance(draws, width, bins),
@@ -423,6 +454,7 @@ function vector(values: number[] | Float64Array, limit: number): number[] {
   ) {
     throw new RangeError('Invalid vector dimensions');
   }
+
   const copy = Array.from({ length: values.length }, (_, i) => values[i]);
   if (!copy.every(Number.isFinite)) throw new RangeError('Expected finite numbers');
   return copy;
@@ -431,6 +463,7 @@ function vector(values: number[] | Float64Array, limit: number): number[] {
 /** Append one complete square matrix in row-major order. */
 function appendMatrix(input: number[], matrix: number[][], size: number): void {
   if (!Array.isArray(matrix) || matrix.length !== size) throw new RangeError('Expected square covariance');
+
   for (let i = 0; i < size; i++) {
     const values = vector(matrix[i], size);
     if (values.length !== size) throw new RangeError('Incomplete covariance row');
@@ -443,6 +476,7 @@ function checkLabels(names: string[], bins: number, parameters: number): void {
   if (!Array.isArray(names) || names.length !== parameters || new Set(names).size !== parameters) {
     throw new RangeError('Expected one distinct label per parameter');
   }
+
   for (const [index, name] of names.entries()) {
     if (
       typeof name !== 'string' ||
@@ -459,10 +493,12 @@ async function prepareConvergence(result: Fit | Convergence, options: Covariance
   const measured = 'kappa' in result ? result.kappa : result.density.map((bin) => bin.center);
   const observed = vector(measured, MAX_BINS);
   const bins = observed.length;
+
   const statistical = result.covariance;
   if (!Array.isArray(statistical) || statistical.length < bins || statistical.length > MAX_PARAMETERS) {
     throw new RangeError('Expected statistical covariance for every convergence bin');
   }
+
   const parameters = statistical.length;
   if (observed.some((value) => value < 0 || value > 5)) throw new RangeError('Invalid convergence');
   if ('names' in result && result.names !== undefined) {
@@ -470,17 +506,21 @@ async function prepareConvergence(result: Fit | Convergence, options: Covariance
   } else if (parameters !== bins) {
     throw new RangeError('Expected labels for a wider parameter covariance');
   }
+
   const input: number[] = [];
   appendMatrix(input, statistical, parameters);
   appendMatrix(input, options.lss, bins);
   appendMatrix(input, options.intrinsic, bins);
+
   const lib = await instantiate();
   new Float64Array(lib.memory.buffer, lib.input_buffer(), input.length).set(input);
   check(lib.compose_covariance(parameters, bins));
+
   const total = new Float64Array(lib.memory.buffer, lib.draw_buffer(), bins * bins);
   const covariance = Array.from({ length: bins }, (_, i) =>
     Array.from(total.subarray(i * bins, (i + 1) * bins)),
   );
+
   return { lib, observed, covariance };
 }
 
@@ -489,11 +529,13 @@ async function prepareConvergence(result: Fit | Convergence, options: Covariance
 /** Evaluate flat matter and Lambda geometry at a redshift between 0 and 20000. */
 export async function distances(z: number, omegaM = 0.3089): Promise<Distances> {
   if (![z, omegaM].every(Number.isFinite)) throw new RangeError('Invalid cosmology');
+
   const lib = await instantiate();
   check(lib.distances(z, omegaM));
   const [comoving, angular_diameter, rho_critical] = new Float64Array(
     lib.memory.buffer, lib.draw_buffer(), 3,
   );
+
   return { comoving, angular_diameter, rho_critical };
 }
 
@@ -509,16 +551,20 @@ export async function calibrate(
   if (!count || count > 4096 || count !== weights.length) {
     throw new RangeError('Check source population dimensions');
   }
+
   const input = [...redshifts, ...weights];
   if (![lens, omegaM, reference, ...input].every(Number.isFinite)) {
     throw new RangeError('Invalid lens or source population');
   }
+
   const lib = await instantiate();
   new Float64Array(lib.memory.buffer, lib.input_buffer(), input.length).set(input);
   check(lib.calibrate(lens, count, omegaM, reference));
+
   const [sigma_critical, beta_reference, beta, beta2, w, w2, fg] = new Float64Array(
     lib.memory.buffer, lib.draw_buffer(), 7,
   );
+
   return { sigma_critical, beta_reference, beta, beta2, w, w2, fg };
 }
 
@@ -528,8 +574,10 @@ export function velocityError(amplitude: number, error: number, includesProjecti
   if (![amplitude, error].every(Number.isFinite) || amplitude < 0 || error <= 0) {
     throw new RangeError('Check velocity amplitude and standard error');
   }
+
   const total = includesProjection ? error : Math.hypot(error, PROJECTION_SCATTER * amplitude);
   if (!Number.isFinite(total)) throw new RangeError('Nonfinite velocity uncertainty');
+
   return total;
 }
 
@@ -545,8 +593,10 @@ export async function predict(
   if (parameters.length !== count || !parameters.every(Number.isFinite)) {
     throw new RangeError('Invalid parameters');
   }
+
   new Float64Array(lib.memory.buffer, lib.parameter_buffer(), count).set(parameters);
   check(lib.projected(count, flags));
+
   return new Float64Array(lib.memory.buffer, lib.draw_buffer(), width).slice();
 }
 
@@ -558,6 +608,7 @@ export async function fit(
 ): Promise<{ lens: Fit; joint: Fit }> {
   const flags = modelFlags(profile, options);
   const input = await prepare(profile);
+
   return { lens: run(input, flags, tick), joint: run(input, flags | VELOCITIES, tick) };
 }
 
@@ -571,11 +622,13 @@ export async function nfwProfile(
   if (![radius, mass, concentration, rhoCritical].every(Number.isFinite)) {
     throw new RangeError('Invalid halo parameters');
   }
+
   const lib = await instantiate();
   check(lib.nfw_profile(radius, mass, concentration, rhoCritical));
   const [density, enclosed_mass, radius_200c, scale_radius] = new Float64Array(
     lib.memory.buffer, lib.draw_buffer(), 4,
   );
+
   return { density, enclosed_mass, radius_200c, scale_radius };
 }
 
@@ -590,9 +643,11 @@ export async function nfwKappa(
   if (![mass, concentration, rhoCritical, sigmaCritical].every(Number.isFinite)) {
     throw new RangeError('Invalid halo parameters');
   }
+
   const lib = await instantiate();
   new Float64Array(lib.memory.buffer, lib.input_buffer(), input.length).set(input);
   check(lib.nfw_kappa(input.length, mass, concentration, rhoCritical, sigmaCritical));
+
   return new Float64Array(lib.memory.buffer, lib.draw_buffer(), input.length).slice();
 }
 
@@ -616,13 +671,17 @@ export async function fitNfw(
   if (bins < 3 || ![rhoCritical, sigmaCritical].every(Number.isFinite)) {
     throw new RangeError('Invalid halo geometry');
   }
+
   const { lib, observed, covariance } = await prepareConvergence(result, options);
   if (observed.length !== bins) throw new RangeError('Expected one measurement per bin');
+
   const input = [...radii, ...observed, ...covariance.flat()];
   new Float64Array(lib.memory.buffer, lib.input_buffer(), input.length).set(input);
   check(lib.fit_nfw(bins, rhoCritical, sigmaCritical));
+
   const output = new Float64Array(lib.memory.buffer, lib.draw_buffer(), NFW_DIAGNOSTICS + 2 * bins);
   const [mass_200c, concentration_200c, radius_200c, chi2, dof, evaluations, mass, concentration] = output;
+
   return {
     mass_200c, concentration_200c, radius_200c, chi2, dof, evaluations,
     active_bounds: [mass, concentration],

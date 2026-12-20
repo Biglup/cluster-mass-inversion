@@ -1,5 +1,6 @@
 /**
  * \file cholesky.h
+ * \author Angel Castillo <angel.castillob@protonmail.com>
  * \brief Cholesky factorization for whitening convergence residuals.
  *
  * \cond LICENSE

@@ -1,4 +1,8 @@
 #!/bin/bash
+# Author: Angel Castillo <angel.castillob@protonmail.com>
+# Copyright 2026 Biglup Labs
+# SPDX-License-Identifier: Apache-2.0
+
 set -euo pipefail
 cd "$(dirname "$0")/.."
 cppcheck --enable=all --std=c11 --language=c --error-exitcode=1 -Ilib/include \

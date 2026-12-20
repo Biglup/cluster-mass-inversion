@@ -1,5 +1,6 @@
 /**
  * \file prepare.h
+ * \author Angel Castillo <angel.castillob@protonmail.com>
  * \brief Expand a compact radial profile into two response matrices in place.
  *
  * \cond LICENSE

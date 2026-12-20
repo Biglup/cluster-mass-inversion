@@ -1,5 +1,6 @@
 /**
  * \file covariance.c
+ * \author Angel Castillo <angel.castillob@protonmail.com>
  * \brief Validation, composition and factorization of convergence covariances.
  *
  * \cond LICENSE
@@ -42,6 +43,7 @@ symmetric_entry(const double* matrix, int size, int row, int column)
 {
   const double a = matrix[(row * size) + column];
   const double b = matrix[(column * size) + row];
+
   return a + (0.5 * (b - a));
 }
 
@@ -52,9 +54,11 @@ static bool
 symmetric_pair(double a, double b)
 {
   static const double symmetry_tolerance = 1.e-12;
-  const double first = (a < 0.0) ? -a : a;
-  const double second = (b < 0.0) ? -b : b;
+
+  const double first      = (a < 0.0) ? -a : a;
+  const double second     = (b < 0.0) ? -b : b;
   const double difference = (a < b) ? (b - a) : (a - b);
+
   return difference <= (symmetry_tolerance * ((first < second) ? first : second));
 }
 
@@ -65,21 +69,27 @@ static bool
 validate_matrix(const double* matrix, int size, double* deviation)
 {
   bool valid = cmi_finite_array(matrix, size * size);
+
   for (int i = 0; (i < size) && valid; i++)
   {
     const double variance = matrix[(i * size) + i];
+
     valid = variance >= 0.0;
+
     if (valid)
     {
       deviation[i] = cmi_sqrt(variance);
     }
+
     for (int j = 0; (j < i) && valid; j++)
     {
       const double a = matrix[(i * size) + j];
       const double b = matrix[(j * size) + i];
+
       valid = symmetric_pair(a, b) && (((deviation[i] > 0.0) && (deviation[j] > 0.0)) || (a == 0.0));
     }
   }
+
   return valid;
 }
 
@@ -103,31 +113,39 @@ static bool
 factor(const double* matrix, int size, const double* deviation, double shift, double* lower)
 {
   bool valid = true;
+
   for (int i = 0; (i < size) && valid; i++)
   {
-    const int row = triangle_offset(i);
-    double pivot = ((deviation[i] > 0.0) ? 1.0 : 0.0) + shift;
+    const int row   = triangle_offset(i);
+    double    pivot = ((deviation[i] > 0.0) ? 1.0 : 0.0) + shift;
+
     for (int j = 0; j < i; j++)
     {
       const int column = triangle_offset(j);
-      double value = symmetric_entry(matrix, size, i, j);
+      double    value  = symmetric_entry(matrix, size, i, j);
+
       if (value != 0.0)
       {
         value = (value / deviation[i]) / deviation[j];
       }
+
       for (int k = 0; k < j; k++)
       {
         value -= lower[row + k] * lower[column + k];
       }
-      lower[row + j] = value / lower[column + j];
-      pivot -= cmi_square(lower[row + j]);
+
+      lower[row + j]  = value / lower[column + j];
+      pivot          -= cmi_square(lower[row + j]);
     }
+
     valid = pivot > ((double)size * DBL_EPSILON);
+
     if (valid)
     {
       lower[row + i] = cmi_sqrt(pivot);
     }
   }
+
   return valid;
 }
 
@@ -139,12 +157,15 @@ static bool
 positive_semidefinite(const double* matrix, int size)
 {
   double deviation[CMI_MAX_PARAMETERS];
-  bool valid = validate_matrix(matrix, size, deviation);
+  bool   valid = validate_matrix(matrix, size, deviation);
+
   if (valid)
   {
     double lower[(CMI_MAX_PARAMETERS * (CMI_MAX_PARAMETERS + 1)) / 2];
+
     valid = factor(matrix, size, deviation, eigenvalue_tolerance(size), lower);
   }
+
   return valid;
 }
 
@@ -155,19 +176,24 @@ static int
 add_components(const double* statistical, int parameters, const double* lss, const double* intrinsic, int bins, double* output)
 {
   int status = CMI_OK;
+
   for (int i = 0; i < bins; i++)
   {
     for (int j = 0; j <= i; j++)
     {
-      const double total = symmetric_entry(statistical, parameters, i, j) + symmetric_entry(lss, bins, i, j) + symmetric_entry(intrinsic, bins, i, j);
+      const double total = symmetric_entry(statistical, parameters, i, j) + symmetric_entry(lss, bins, i, j) +
+        symmetric_entry(intrinsic, bins, i, j);
+
       if (!finite_num(total))
       {
         status = CMI_NUMERIC;
       }
+
       output[(i * bins) + j] = total;
       output[(j * bins) + i] = total;
     }
   }
+
   return status;
 }
 
@@ -176,21 +202,25 @@ add_components(const double* statistical, int parameters, const double* lss, con
 int
 cmi_cholesky(const double* covariance, int bins, double* lower)
 {
-  int status = CMI_INVALID;
+  int    status = CMI_INVALID;
   double deviation[CMI_NFW_MAX_BINS];
-  bool valid = (covariance != NULL) && (lower != NULL) && (covariance != lower) && (bins > 0) && (bins <= CMI_NFW_MAX_BINS);
+  bool   valid = (covariance != NULL) && (lower != NULL) && (covariance != lower) && (bins > 0) && (bins <= CMI_NFW_MAX_BINS);
+
   if (valid)
   {
     valid = validate_matrix(covariance, bins, deviation);
   }
+
   if (valid)
   {
     valid = factor(covariance, bins, deviation, -eigenvalue_tolerance(bins), lower);
   }
+
   if (valid)
   {
     valid = factor(covariance, bins, deviation, 0.0, lower);
   }
+
   if (valid)
   {
     for (int i = bins - 1; i >= 0; i--)
@@ -200,22 +230,36 @@ cmi_cholesky(const double* covariance, int bins, double* lower)
         lower[(i * bins) + j] = (j <= i) ? (deviation[i] * lower[triangle_offset(i) + j]) : 0.0;
       }
     }
+
     status = CMI_OK;
   }
+
   return status;
 }
 
 int
-cmi_compose_covariance(const double* statistical, int parameters, const double* lss, const double* intrinsic, int bins, double* output, int capacity)
+cmi_compose_covariance(
+  const double* statistical,
+  int           parameters,
+  const double* lss,
+  const double* intrinsic,
+  int           bins,
+  double*       output,
+  int           capacity)
 {
   int status = CMI_INVALID;
-  if ((statistical != NULL) && (lss != NULL) && (intrinsic != NULL) && (output != NULL) && (output != statistical) && (output != lss) && (output != intrinsic) && (bins > 0) && (bins <= CMI_NFW_MAX_BINS) && (parameters >= bins) && (parameters <= CMI_MAX_PARAMETERS))
+
+  if (
+    (statistical != NULL) && (lss != NULL) && (intrinsic != NULL) && (output != NULL) && (output != statistical) &&
+    (output != lss) && (output != intrinsic) && (bins > 0) && (bins <= CMI_NFW_MAX_BINS) && (parameters >= bins) &&
+    (parameters <= CMI_MAX_PARAMETERS))
   {
     if (capacity < (bins * bins))
     {
       status = CMI_CAPACITY;
     }
-    else if (positive_semidefinite(statistical, parameters) && positive_semidefinite(lss, bins) && positive_semidefinite(intrinsic, bins))
+    else if (
+      positive_semidefinite(statistical, parameters) && positive_semidefinite(lss, bins) && positive_semidefinite(intrinsic, bins))
     {
       status = add_components(statistical, parameters, lss, intrinsic, bins, output);
     }
@@ -224,5 +268,6 @@ cmi_compose_covariance(const double* statistical, int parameters, const double* 
       status = CMI_INVALID;
     }
   }
+
   return status;
 }

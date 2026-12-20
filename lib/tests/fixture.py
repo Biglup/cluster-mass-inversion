@@ -1,3 +1,7 @@
+# Author: Angel Castillo <angel.castillob@protonmail.com>
+# Copyright 2026 Biglup Labs
+# SPDX-License-Identifier: Apache-2.0
+
 """Convert the same unprocessed JSON profile used in the bindings to C literals."""
 from pathlib import Path
 import json

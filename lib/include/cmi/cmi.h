@@ -1,5 +1,6 @@
 /**
  * \file cmi.h
+ * \author Angel Castillo <angel.castillob@protonmail.com>
  * \brief Public interface to radial cluster mass inversion.
  *
  * \cond LICENSE

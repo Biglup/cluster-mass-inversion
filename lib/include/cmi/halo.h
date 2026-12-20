@@ -1,5 +1,6 @@
 /**
  * \file halo.h
+ * \author Angel Castillo <angel.castillob@protonmail.com>
  * \brief Spherical halo profiles, convergence covariances and fits.
  *
  * \cond LICENSE

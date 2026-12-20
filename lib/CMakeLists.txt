@@ -1,3 +1,7 @@
+# Author: Angel Castillo <angel.castillob@protonmail.com>
+# Copyright 2026 Biglup Labs
+# SPDX-License-Identifier: Apache-2.0
+
 include(GNUInstallDirs)
 add_library(cmi src/prepare.c src/model.c src/sample.c src/cosmology.c src/nfw.c src/covariance.c src/fit.c)
 add_library(cmi::cmi ALIAS cmi)

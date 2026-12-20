@@ -1,5 +1,7 @@
+# Author: Angel Castillo <angel.castillob@protonmail.com>
 # Copyright 2026 Biglup Labs
 # SPDX-License-Identifier: Apache-2.0
+
 """Flat matter and Lambda distances and weighted source calibration."""
 
 # INCLUDES ********************************************************************
@@ -23,6 +25,7 @@ def _numbers(value, dimension):
     data = np.asarray(value)
     if hasattr(value, 'unit') or data.dtype.kind not in 'iuf' or data.ndim != dimension:
         raise ValueError('Expected dimensionless real values with the specified shape')
+
     return np.require(data, dtype=float, requirements=['C', 'A'])
 
 
@@ -43,6 +46,7 @@ def distances(z, omega_m=_OMEGA_M):
     """
     result = ffi.new('cmi_distances_t *')
     _check(lib.cmi_distances(float(_numbers(z, 0)), float(_numbers(omega_m, 0)), result))
+
     return dict(comoving=result.comoving, angular_diameter=result.angular_diameter,
                 rho_critical=result.rho_critical)
 
@@ -58,9 +62,11 @@ def calibrate(lens, redshifts, weights, omega_m=_OMEGA_M, reference=_REFERENCE):
     weights = _numbers(weights, 1)
     if not 0 < len(sources) == len(weights) <= np.iinfo(np.int32).max:
         raise ValueError('Expected equal nonempty redshift and weight vectors')
+
     result = ffi.new('cmi_calibration_t *')
     _check(lib.cmi_calibrate(float(_numbers(lens, 0)), ffi.from_buffer('double[]', sources),
                              ffi.from_buffer('double[]', weights), len(sources),
                              float(_numbers(omega_m, 0)), float(_numbers(reference, 0)), result))
+
     return dict(sigma_critical=result.sigma_critical, beta_reference=result.beta_reference,
                 beta=result.beta, beta2=result.beta2, w=result.w, w2=result.w2, fg=result.fg)

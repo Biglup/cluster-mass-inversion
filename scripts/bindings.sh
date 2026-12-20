@@ -1,4 +1,8 @@
 #!/bin/bash
+# Author: Angel Castillo <angel.castillob@protonmail.com>
+# Copyright 2026 Biglup Labs
+# SPDX-License-Identifier: Apache-2.0
+
 # Build installable archives and run the examples outside the checkout package trees.
 set -euo pipefail
 cd "$(dirname "$0")/.."

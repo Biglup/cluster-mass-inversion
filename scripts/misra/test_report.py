@@ -1,5 +1,8 @@
-"""Exercise the report against CI diagnostics with a synthetic three-rule catalogue."""
+# Author: Angel Castillo <angel.castillob@protonmail.com>
+# Copyright 2026 Biglup Labs
 # SPDX-License-Identifier: Apache-2.0
+
+"""Exercise the report against CI diagnostics with a synthetic three-rule catalogue."""
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace

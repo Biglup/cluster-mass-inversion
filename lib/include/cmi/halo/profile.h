@@ -1,5 +1,6 @@
 /**
  * \file profile.h
+ * \author Angel Castillo <angel.castillob@protonmail.com>
  * \brief Spherical and projected Navarro-Frenk-White profiles.
  *
  * \cond LICENSE
@@ -93,7 +94,15 @@ int cmi_nfw_profile(double radius, double mass, double concentration, double rho
  * \param[in] capacity Number of doubles available in output.
  * \return CMI_OK, CMI_INVALID for invalid inputs or CMI_CAPACITY for insufficient output.
  */
-int cmi_nfw_kappa(const double* edges, int bins, double mass, double concentration, double rho_critical, double sigma_critical, double* output, int capacity);
+int cmi_nfw_kappa(
+  const double* edges,
+  int           bins,
+  double        mass,
+  double        concentration,
+  double        rho_critical,
+  double        sigma_critical,
+  double*       output,
+  int           capacity);
 
 #ifdef __cplusplus
 }

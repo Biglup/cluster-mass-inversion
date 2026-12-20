@@ -1,5 +1,6 @@
 /**
  * \file numeric.h
+ * \author Angel Castillo <angel.castillob@protonmail.com>
  * \brief Native and freestanding WebAssembly math operations.
  *
  * \cond LICENSE
@@ -95,6 +96,7 @@ static inline bool
 cmi_finite_array(const double* values, int count)
 {
   bool finite = true;
+
   for (int i = 0; i < count; i++)
   {
     if (!finite_num(values[i]))
@@ -103,6 +105,7 @@ cmi_finite_array(const double* values, int count)
       break;
     }
   }
+
   return finite;
 }
 

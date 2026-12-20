@@ -1,3 +1,9 @@
+/**
+ * @author Angel Castillo <angel.castillob@protonmail.com>
+ * Copyright 2026 Biglup Labs
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
 import {
   composeCovariance, fit, fitNfw, nfwKappa, nfwProfile,
   type CovarianceOptions, type NfwFit, type Profile,

@@ -1,5 +1,6 @@
 /**
  * \file bridge.h
+ * \author Angel Castillo <angel.castillob@protonmail.com>
  * \brief WebAssembly exports backed by instance-local storage.
  *
  * \cond LICENSE

@@ -1,5 +1,6 @@
 /**
  * \file sample.h
+ * \author Angel Castillo <angel.castillob@protonmail.com>
  * \brief Draw one deterministic Metropolis chain from a prepared profile.
  *
  * \cond LICENSE
