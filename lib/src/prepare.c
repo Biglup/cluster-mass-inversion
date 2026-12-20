@@ -1,31 +1,58 @@
-// SPDX-License-Identifier: BSD-3-Clause
-/** @file response.c
- *  Finite Abel deprojection and potential, Umetsu et al. 2025, Eqs. 24-25.
- *  The caller supplies physical radii in Mpc/h and masses in 10^14 solar masses/h.
+/**
+ * \file prepare.c
+ * \brief Finite Abel deprojection and potential following Umetsu et al. (2025), equations 24 and 25.
+ *
+ * \cond LICENSE
+ * SPDX-License-Identifier: BSD-3-Clause
+ * Copyright (c) 2026, Biglup Labs
+ * All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions are met:
+ *
+ * 1. Redistributions of source code must retain the above copyright notice, this
+ *    list of conditions and the following disclaimer.
+ *
+ * 2. Redistributions in binary form must reproduce the above copyright notice,
+ *    this list of conditions and the following disclaimer in the documentation
+ *    and/or other materials provided with the distribution.
+ *
+ * 3. Neither the name of the copyright holder nor the names of its
+ *    contributors may be used to endorse or promote products derived from
+ *    this software without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+ * DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+ * SERVICES, LOSS OF USE, DATA, OR PROFITS, OR BUSINESS INTERRUPTION) HOWEVER
+ * CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+ * OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+ * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ * \endcond
  */
-#include "internal.h"
 
-enum
-{
-  ORDER = 40,
-  STRIDE = MAX_K + NQ
-};
+/* INCLUDES *********************************************************************/
+
+#include "grid.h"
+#include "validation.h"
+#include <cmi/simple/prepare.h>
+
+/* CONSTANTS ********************************************************************/
 
 static const double pi = 3.14159265358979323846;
 
 static const double limit = 20.0;
 
-typedef struct
-{
-    double s[ORDER];
-    double w[ORDER];
-    const double* edge;
-    int k;
-    double sigma;
-} grid_t;
+/* STATIC FUNCTIONS *************************************************************/
 
+/**
+ * \brief Generate Gauss–Legendre roots and weights once for the current response grid.
+ */
 static void
-quadrature(grid_t* g)
+quadrature(cmi_grid_t* g)
 {
   // Legendre roots on [-1,1]. Store abscissas mapped to [0,1], unscaled weights.
   for (int j = 1; j <= ORDER; j++)
@@ -55,6 +82,9 @@ quadrature(grid_t* g)
   }
 }
 
+/**
+ * \brief Evaluate the finite Abel primitive, with zero contribution inside the evaluation radius.
+ */
 static double
 primitive(double x, double r)
 {
@@ -67,8 +97,11 @@ primitive(double x, double r)
   return result;
 }
 
+/**
+ * \brief Fill one spherical mass response row for the physical radius r in Mpc/h.
+ */
 static void
-mass(const grid_t* g, double r, double* out)
+mass(const cmi_grid_t* g, double r, double* out)
 {
   const double top = g->edge[g->k - 1];
   double previous = 0.0;
@@ -108,8 +141,11 @@ mass(const grid_t* g, double r, double* out)
   }
 }
 
+/**
+ * \brief Integrate potential inward from 20 Mpc/h, splitting segments at each bin edge.
+ */
 static void
-integrate(const grid_t* g, const double* v, int nv, double* dest)
+integrate(const cmi_grid_t* g, const double* v, int nv, double* dest)
 {
   // Work inward from the truncation radius, splitting at every ring boundary.
   const double gravity = 4.30091727003628e5;
@@ -158,6 +194,9 @@ integrate(const grid_t* g, const double* v, int nv, double* dest)
   }
 }
 
+/**
+ * \brief Preserve velocity radii before overwriting their storage with response matrices.
+ */
 static int
 expand(double* x, const cmi_layout_t* layout)
 {
@@ -168,11 +207,13 @@ expand(double* x, const cmi_layout_t* layout)
   {
     v[i] = x[offset + i];
   }
-  grid_t grid = { .edge = &x[5], .k = (int)x[0], .sigma = x[3] };
+  cmi_grid_t grid = { .edge = &x[5], .k = (int)x[0], .sigma = x[3] };
   quadrature(&grid);
   integrate(&grid, v, nv, &x[offset]);
   return cmi_finite_array(&x[offset], layout->size - offset) ? CMI_OK : CMI_NUMERIC;
 }
+
+/* PUBLIC FUNCTIONS *************************************************************/
 
 int
 cmi_prepare(double* x, int count, int capacity, int* length)

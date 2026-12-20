@@ -1,0 +1,79 @@
+name: Static Code Analysis
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  style:
+    name: Cppcheck, formatting and public documentation
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update -qq && sudo apt-get install -y cppcheck clang-format-18 doxygen
+      - run: bash scripts/scan.sh
+
+  misra:
+    name: MISRA C 2012
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update -qq && sudo apt-get install -y cppcheck
+      - name: Check MISRA 2012 rules
+        run: bash scripts/misra/check_misra.sh
+      - name: Save the scan report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: misra-c2012
+          path: scripts/misra/.results/
+          include-hidden-files: true
+          if-no-files-found: error
+
+  # Reference-style PDF is opt-in and never sees a pull request's code.
+  guideline-report:
+    name: Biglup MISRA guideline report
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && vars.CMI_MISRA_PDF == 'true'
+    needs: misra
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: misra-c2012
+          path: analysis
+      - name: Retain only rule numbers and categories for the report
+        env:
+          RULESET: ${{ secrets.MISRA2012_RULESET }}
+        run: |
+          python3 - <<'PY'
+          import base64, os, pathlib, re
+          text = base64.b64decode(os.environ['RULESET']).decode('utf-8-sig')
+          headings = re.findall(r'^Rule (\d+\.\d+) (Mandatory|Required|Advisory)\s*$', text, re.M)
+          if not headings or len(set(headings)) != len(headings):
+              raise SystemExit('Expected a configured MISRA2012_RULESET with unique rule headings')
+          with pathlib.Path('rules').open('w') as out:
+              print('Appendix A Summary of guidelines', file=out)
+              for number, category in headings:
+                  print(f'Rule {number} {category}', file=out)
+                  print(f'MISRA C 2012 rule {number}. Automated subset only.', file=out)
+          pathlib.Path('suppressions').touch()
+          PY
+      - name: Generate MISRA report
+        uses: Biglup/misra-compliance-github-action@4eddc3a3a4286abed074a8eac20bb797496793bb # v0.5
+        with:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          project: cluster-mass-inversion
+          parser: Cppcheck
+          results: analysis/results
+          files: analysis/files.txt
+          suppressions: suppressions
+          rules: rules

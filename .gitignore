@@ -73,3 +73,5 @@ bindings/python/vendor/
 *.ctu-info
 .results/
 *.plist
+
+scripts/misra/misra2012

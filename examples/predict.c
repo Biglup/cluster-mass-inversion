@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-#include <cmi/simple/simple.h>
+#include <cmi/cmi.h>
 #include <stdio.h>
 
 /* Synthetic two-bin example. All dimensions and units are in docs/architecture.md. */

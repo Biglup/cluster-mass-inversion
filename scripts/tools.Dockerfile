@@ -4,3 +4,4 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 COPY install-cbmc.sh /tmp/install-cbmc.sh
 RUN sh /tmp/install-cbmc.sh
 ENV PATH=/usr/lib/llvm-18/bin:$PATH HOME=/tmp OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1
+RUN apt-get update && apt-get install -y --no-install-recommends npm doxygen

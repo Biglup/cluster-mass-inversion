@@ -1,18 +1,44 @@
 {
   "name": "@biglup/cluster-mass-inversion",
   "version": "0.1.0-dev.2",
-  "private": true,
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "files": [
-    "dist"
+    "dist",
+    "examples",
+    "README.md"
   ],
   "scripts": {
     "build": "sh build-wasm.sh && tsc",
-    "test": "node tests/conformance.mjs"
+    "test": "node tests/conformance.mjs",
+    "prepack": "npm run build"
   },
   "devDependencies": {
     "typescript": "^4.5.4"
+  },
+  "description": "Radial cluster mass inversion using gravitational lensing and escape velocities in WebAssembly.",
+  "license": "Apache-2.0 AND BSD-3-Clause",
+  "author": "Biglup Labs",
+  "homepage": "https://github.com/Biglup/cluster-mass-inversion/tree/main/bindings/typescript",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Biglup/cluster-mass-inversion.git",
+    "directory": "bindings/typescript"
+  },
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
   }
 }

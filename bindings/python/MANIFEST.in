@@ -1,1 +1,2 @@
 include build_extension.py
+include examples/predict.py

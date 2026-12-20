@@ -1,46 +1,46 @@
-// SPDX-License-Identifier: BSD-3-Clause
-/** @file simple.h
- *  Public C11 boundary. All lengths count doubles. See docs/architecture.md.
- *  Output buffers belong to the caller. Keep distinct buffers disjoint.
+/**
+ * \file simple.h
+ * \brief Binding interface using disjoint caller-owned buffers. Lengths count doubles.
+ *
+ * \cond LICENSE
+ * SPDX-License-Identifier: BSD-3-Clause
+ * Copyright (c) 2026, Biglup Labs
+ * All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions are met:
+ *
+ * 1. Redistributions of source code must retain the above copyright notice, this
+ *    list of conditions and the following disclaimer.
+ *
+ * 2. Redistributions in binary form must reproduce the above copyright notice,
+ *    this list of conditions and the following disclaimer in the documentation
+ *    and/or other materials provided with the distribution.
+ *
+ * 3. Neither the name of the copyright holder nor the names of its
+ *    contributors may be used to endorse or promote products derived from
+ *    this software without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+ * DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+ * SERVICES, LOSS OF USE, DATA, OR PROFITS, OR BUSINESS INTERRUPTION) HOWEVER
+ * CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+ * OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+ * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ * \endcond
  */
-#ifndef CMI_SIMPLE_H
-#define CMI_SIMPLE_H
 
-#include <stdint.h>
-#ifdef __cplusplus
-extern "C" {
-#endif
+#ifndef BIGLUP_LABS_LIB_INCLUDE_CMI_SIMPLE_SIMPLE_H
+#define BIGLUP_LABS_LIB_INCLUDE_CMI_SIMPLE_SIMPLE_H
 
-/* BEGIN ABI */
-enum
-{
-  CMI_OK = 0,
-  CMI_INVALID = 1,
-  CMI_INITIALIZATION_FAILED = 2,
-  CMI_CAPACITY = 3,
-  CMI_NUMERIC = 4,
-  CMI_MAX_INPUT = 8192,
-  CMI_MAX_ROW = 327,
-  CMI_KEEP = 1000,
-  CMI_VELOCITIES = 1,
-  CMI_FREE_CALIBRATION = 2,
-  CMI_EXACT_ANNULI = 4,
-  CMI_FIXED_DEPLETION = 8,
-  CMI_PHYSICAL_ONLY = 16
-};
+/* INCLUDES *********************************************************************/
 
-/** Build the response matrices in place from the compact input and velocity radii.
- *  On success length holds the expanded size. Discard the buffer on any error. */
-int cmi_prepare(double* buffer, int count, int capacity, int* length);
+#include <cmi/simple/predict.h>
+#include <cmi/simple/prepare.h>
+#include <cmi/simple/sample.h>
 
-/** Predict a full output row for one parameter vector. */
-int cmi_predict(const double* input, int length, const double* parameters, int count, int flags, double* row, int capacity);
-
-/** Run a single deterministic chain. stream in [0,3], thin in [1,128], seed nonzero. */
-int cmi_sample(const double* input, int length, int flags, uint32_t seed, int stream, int thin, double* rows, int capacity);
-/* END ABI */
-
-#ifdef __cplusplus
-}
-#endif
-#endif
+#endif // BIGLUP_LABS_LIB_INCLUDE_CMI_SIMPLE_SIMPLE_H

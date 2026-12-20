@@ -1,6 +1,6 @@
 import fs from 'fs';
 import assert from 'assert';
-import { fit, predict } from '../dist/index.js';
+import { fit, predict } from '@biglup/cluster-mass-inversion';
 if (!globalThis.atob) globalThis.atob = (s) => Buffer.from(s, 'base64').toString('binary');
 const read = (name) =>
   JSON.parse(fs.readFileSync(new URL('../../../testdata/' + name, import.meta.url)));

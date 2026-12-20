@@ -1,8 +1,10 @@
 name: CMI verification
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -28,18 +30,12 @@ jobs:
             script: native
             compiler: clang-18
             packages: clang-18 libclang-rt-18-dev cmake valgrind
-          - name: Cppcheck · MISRA C 2012 · format
-            script: scan
-            packages: cppcheck clang-format-18
           - name: CBMC contracts
             script: run-cbmc
             packages: curl gcc
           - name: libFuzzer · ASan · UBSan
             script: fuzz
             packages: clang-18 libclang-rt-18-dev
-          - name: Python sdist · FITS · TypeScript · WebAssembly
-            script: bindings
-            packages: gcc python3-dev python3-pip python3-setuptools python3-wheel python3-cffi python3-numpy python3-scipy python3-astropy node-typescript clang-18 lld-18
     env:
       OPENBLAS_NUM_THREADS: 1
       OMP_NUM_THREADS: 1

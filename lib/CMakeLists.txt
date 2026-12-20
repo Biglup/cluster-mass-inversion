@@ -1,5 +1,5 @@
 include(GNUInstallDirs)
-add_library(cmi src/response.c src/solver.c)
+add_library(cmi src/prepare.c src/model.c src/sample.c)
 add_library(cmi::cmi ALIAS cmi)
 target_include_directories(cmi PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
