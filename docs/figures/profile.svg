@@ -1,0 +1,104 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 595" role="img">
+<title>Synthetic radial convergence and change in posterior spread</title>
+<rect width="980" height="595" rx="14" fill="#FBFCFE"/>
+<g font-family="Arial, sans-serif" fill="#182D44">
+<text x="40" y="43" font-size="24" fill="#182D44" text-anchor="start" font-weight="700">Radial convergence</text>
+<text x="940" y="42" font-size="14" fill="#007571" text-anchor="end" font-weight="700">SYNTHETIC   /   11 BINS</text>
+<text x="40" y="75" font-size="15" fill="#182D44" text-anchor="start" font-weight="400">Dimensionless κ   ·   logarithmic scale</text>
+<line x1="470" y1="70" x2="495" y2="70" stroke="#182D44" stroke-width="3"/>
+<text x="503" y="75" font-size="15" fill="#182D44" text-anchor="start" font-weight="400">Input truth</text>
+<line x1="612" y1="70" x2="637" y2="70" stroke="#B14919" stroke-width="3"/>
+<text x="645" y="75" font-size="15" fill="#182D44" text-anchor="start" font-weight="400">Lensing</text>
+<line x1="735" y1="70" x2="760" y2="70" stroke="#007571" stroke-width="3"/>
+<text x="768" y="75" font-size="15" fill="#182D44" text-anchor="start" font-weight="400">Lensing + velocities</text>
+<line x1="90" y1="108.0" x2="940" y2="108.0" stroke="#D8DFE5" stroke-width="1"/>
+<text x="77" y="113.0" font-size="14" fill="#182D44" text-anchor="end" font-weight="400">0.2</text>
+<line x1="90" y1="139.01" x2="940" y2="139.01" stroke="#D8DFE5" stroke-width="1"/>
+<text x="77" y="144.01" font-size="14" fill="#182D44" text-anchor="end" font-weight="400">0.1</text>
+<line x1="90" y1="170.01" x2="940" y2="170.01" stroke="#D8DFE5" stroke-width="1"/>
+<text x="77" y="175.01" font-size="14" fill="#182D44" text-anchor="end" font-weight="400">0.05</text>
+<line x1="90" y1="211.0" x2="940" y2="211.0" stroke="#D8DFE5" stroke-width="1"/>
+<text x="77" y="216.0" font-size="14" fill="#182D44" text-anchor="end" font-weight="400">0.02</text>
+<line x1="90" y1="242.01" x2="940" y2="242.01" stroke="#D8DFE5" stroke-width="1"/>
+<text x="77" y="247.01" font-size="14" fill="#182D44" text-anchor="end" font-weight="400">0.01</text>
+<line x1="90" y1="273.01" x2="940" y2="273.01" stroke="#D8DFE5" stroke-width="1"/>
+<text x="77" y="278.01" font-size="14" fill="#182D44" text-anchor="end" font-weight="400">0.005</text>
+<line x1="90" y1="314.0" x2="940" y2="314.0" stroke="#D8DFE5" stroke-width="1"/>
+<text x="77" y="319.0" font-size="14" fill="#182D44" text-anchor="end" font-weight="400">0.002</text>
+<line x1="90" y1="345.01" x2="940" y2="345.01" stroke="#D8DFE5" stroke-width="1"/>
+<text x="77" y="350.01" font-size="14" fill="#182D44" text-anchor="end" font-weight="400">0.001</text>
+<polyline fill="none" stroke="#182D44" stroke-width="2" points="115,120.71 195,155.38 275,171.88 355,189.82 435,209.08 515,229.53 595,250.99 675,273.33 755,296.37 835,319.99 915,344.07"/>
+<circle cx="115" cy="120.71" r="4" fill="#182D44"/>
+<circle cx="195" cy="155.38" r="4" fill="#182D44"/>
+<circle cx="275" cy="171.88" r="4" fill="#182D44"/>
+<circle cx="355" cy="189.82" r="4" fill="#182D44"/>
+<circle cx="435" cy="209.08" r="4" fill="#182D44"/>
+<circle cx="515" cy="229.53" r="4" fill="#182D44"/>
+<circle cx="595" cy="250.99" r="4" fill="#182D44"/>
+<circle cx="675" cy="273.33" r="4" fill="#182D44"/>
+<circle cx="755" cy="296.37" r="4" fill="#182D44"/>
+<circle cx="835" cy="319.99" r="4" fill="#182D44"/>
+<circle cx="915" cy="344.07" r="4" fill="#182D44"/>
+<polyline fill="none" stroke="#B14919" stroke-width="2" points="110,115.22 190,183.53 270,157.53 350,243.82 430,200.85 510,232.01 590,209.76 670,251.55 750,289.83 830,249.51 910,318.88"/>
+<circle cx="110" cy="115.22" r="4" fill="#B14919"/>
+<circle cx="190" cy="183.53" r="4" fill="#B14919"/>
+<circle cx="270" cy="157.53" r="4" fill="#B14919"/>
+<circle cx="350" cy="243.82" r="4" fill="#B14919"/>
+<circle cx="430" cy="200.85" r="4" fill="#B14919"/>
+<circle cx="510" cy="232.01" r="4" fill="#B14919"/>
+<circle cx="590" cy="209.76" r="4" fill="#B14919"/>
+<circle cx="670" cy="251.55" r="4" fill="#B14919"/>
+<circle cx="750" cy="289.83" r="4" fill="#B14919"/>
+<circle cx="830" cy="249.51" r="4" fill="#B14919"/>
+<circle cx="910" cy="318.88" r="4" fill="#B14919"/>
+<polyline fill="none" stroke="#007571" stroke-width="2" points="120,115.25 200,182.92 280,158.2 360,244.63 440,201.02 520,233.16 600,210.46 680,253.94 760,294.19 840,252.81 920,325.27"/>
+<circle cx="120" cy="115.25" r="4" fill="#007571"/>
+<circle cx="200" cy="182.92" r="4" fill="#007571"/>
+<circle cx="280" cy="158.2" r="4" fill="#007571"/>
+<circle cx="360" cy="244.63" r="4" fill="#007571"/>
+<circle cx="440" cy="201.02" r="4" fill="#007571"/>
+<circle cx="520" cy="233.16" r="4" fill="#007571"/>
+<circle cx="600" cy="210.46" r="4" fill="#007571"/>
+<circle cx="680" cy="253.94" r="4" fill="#007571"/>
+<circle cx="760" cy="294.19" r="4" fill="#007571"/>
+<circle cx="840" cy="252.81" r="4" fill="#007571"/>
+<circle cx="920" cy="325.27" r="4" fill="#007571"/>
+<text x="40" y="390" font-size="19" fill="#182D44" text-anchor="start" font-weight="700">Reduction in posterior standard deviation</text>
+<text x="940" y="390" font-size="14" fill="#182D44" text-anchor="end" font-weight="400">Positive values mean less spread</text>
+<line x1="90" y1="495" x2="940" y2="495" stroke="#182D44" stroke-width="1"/>
+<rect x="94" y="491.43" width="42" height="3.57" fill="#007571"/>
+<text x="115" y="483.43" font-size="14" fill="#007571" text-anchor="middle" font-weight="700">+0.8%</text>
+<text x="115" y="543" font-size="14" fill="#182D44" text-anchor="middle" font-weight="400">0.29</text>
+<rect x="174" y="495" width="42" height="3.91" fill="#B14919"/>
+<text x="195" y="515.9100000000001" font-size="14" fill="#B14919" text-anchor="middle" font-weight="700">-0.8%</text>
+<text x="195" y="543" font-size="14" fill="#182D44" text-anchor="middle" font-weight="400">0.38</text>
+<rect x="254" y="490.75" width="42" height="4.25" fill="#007571"/>
+<text x="275" y="482.75" font-size="14" fill="#007571" text-anchor="middle" font-weight="700">+0.9%</text>
+<text x="275" y="543" font-size="14" fill="#182D44" text-anchor="middle" font-weight="400">0.51</text>
+<rect x="334" y="481.47" width="42" height="13.53" fill="#007571"/>
+<text x="355" y="473.47" font-size="14" fill="#007571" text-anchor="middle" font-weight="700">+2.9%</text>
+<text x="355" y="543" font-size="14" fill="#182D44" text-anchor="middle" font-weight="400">0.68</text>
+<rect x="414" y="495" width="42" height="9.61" fill="#B14919"/>
+<text x="435" y="521.61" font-size="14" fill="#B14919" text-anchor="middle" font-weight="700">-2.1%</text>
+<text x="435" y="543" font-size="14" fill="#182D44" text-anchor="middle" font-weight="400">0.90</text>
+<rect x="494" y="488.74" width="42" height="6.26" fill="#007571"/>
+<text x="515" y="480.74" font-size="14" fill="#007571" text-anchor="middle" font-weight="700">+1.3%</text>
+<text x="515" y="543" font-size="14" fill="#182D44" text-anchor="middle" font-weight="400">1.20</text>
+<rect x="574" y="483.2" width="42" height="11.80" fill="#007571"/>
+<text x="595" y="475.2" font-size="14" fill="#007571" text-anchor="middle" font-weight="700">+2.5%</text>
+<text x="595" y="543" font-size="14" fill="#182D44" text-anchor="middle" font-weight="400">1.60</text>
+<rect x="654" y="477.18" width="42" height="17.82" fill="#007571"/>
+<text x="675" y="469.18" font-size="14" fill="#007571" text-anchor="middle" font-weight="700">+3.8%</text>
+<text x="675" y="543" font-size="14" fill="#182D44" text-anchor="middle" font-weight="400">2.13</text>
+<rect x="734" y="468.44" width="42" height="26.56" fill="#007571"/>
+<text x="755" y="460.44" font-size="14" fill="#007571" text-anchor="middle" font-weight="700">+5.7%</text>
+<text x="755" y="543" font-size="14" fill="#182D44" text-anchor="middle" font-weight="400">2.84</text>
+<rect x="814" y="463.25" width="42" height="31.75" fill="#007571"/>
+<text x="835" y="455.25" font-size="14" fill="#007571" text-anchor="middle" font-weight="700">+6.8%</text>
+<text x="835" y="543" font-size="14" fill="#182D44" text-anchor="middle" font-weight="400">3.78</text>
+<rect x="894" y="430.04" width="42" height="64.96" fill="#007571"/>
+<text x="915" y="422.04" font-size="14" fill="#007571" text-anchor="middle" font-weight="700">+14.0%</text>
+<text x="915" y="543" font-size="14" fill="#182D44" text-anchor="middle" font-weight="400">5.03</text>
+<text x="514" y="574" font-size="16" fill="#182D44" text-anchor="middle" font-weight="700">Outer bin radius (Mpc/h)</text>
+</g>
+</svg>

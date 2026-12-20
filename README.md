@@ -1,33 +1,57 @@
-# Cluster Mass Inversion
+<p align="center"><b>Cluster Mass Inversion</b></p>
+<p align="center">A C11 library for inferring radial galaxy cluster mass profiles from lensing and escape velocities.</p>
+<p align="center"><b>English</b> · <a href="README.zh-TW.md">繁體中文</a></p>
 
-[繁體中文](README.zh-TW.md) · [C API](lib/include/cmi/simple/simple.h) · [Python](bindings/python/README.md) · [TypeScript / WebAssembly](bindings/typescript/README.md) · [Verification](docs/assurance.md)
+<p align="center">
+<a href="https://github.com/Biglup/cluster-mass-inversion/actions/workflows/ci.yml"><img alt="Native tests and bounded verification" src="https://github.com/Biglup/cluster-mass-inversion/actions/workflows/ci.yml/badge.svg"></a>
+<a href="https://github.com/Biglup/cluster-mass-inversion/actions/workflows/static-code-analysis.yml"><img alt="Static code analysis" src="https://github.com/Biglup/cluster-mass-inversion/actions/workflows/static-code-analysis.yml/badge.svg"></a>
+<a href="https://github.com/Biglup/cluster-mass-inversion/actions/workflows/release.yml"><img alt="Binding packages" src="https://github.com/Biglup/cluster-mass-inversion/actions/workflows/release.yml/badge.svg"></a>
+<a href="MISRA.md"><img alt="MISRA C 2012 scope" src="https://img.shields.io/badge/MISRA_C%3A2012-scan-007571"></a>
+<a href="NOTICE"><img alt="Licenses" src="https://img.shields.io/badge/license-Apache_2.0_%2B_BSD_3--Clause-365872"></a>
+</p>
 
-Compare the radial mass profile of a galaxy cluster inferred from gravitational lensing with the profile inferred when projected escape velocities are included. A C11 library performs the forward model and Metropolis sampling. Python and TypeScript share the same numerical implementation.
+[Quick start](#quick-start) · [Bindings](#language-bindings) · [C API](#c-interface) · [Verification](#engineering-and-verification) · [Method](docs/architecture.md)
 
-**Research preview.** This is an independent implementation of selected methods in [Umetsu, Pizzardo, Diaferio and Geller (2025)](https://arxiv.org/abs/2505.04694). The authors' IllustrisTNG and Abell 2261 results remain unreplicated here. No endorsement is implied.
+## What can you measure?
 
-## Try a synthetic profile
+How much does a measurement of galaxy escape velocities change a cluster mass estimate? Fit the same calibrated radial profile twice, once with lensing alone and once with the velocity measurements included. Compare the estimated convergence, enclosed mass and uncertainty in each bin.
 
-Use a Python environment with a C11 compiler, Python headers and libm.
+![Eleven synthetic bins. Joint and lensing-only estimates overlap closely and depart from the known input in several bins. Posterior spread decreases by 14 percent in the outermost bin.](docs/figures/profile.svg)
+
+This [synthetic example](testdata/README.md) is deliberately noisy. The fractional profile error falls from **0.3431 to 0.3343**. Posterior spread decreases in nine bins and increases in two. The upper panel offsets the two sets of markers slightly for legibility. Both fits use identical radii. The lower panel shows 100 × (1 − σ joint / σ lensing). [Regenerate the chart](examples/profile_figure.py) with the installed Python binding.
+
+**Research preview.** The library independently implements selected methods in [Umetsu, Pizzardo, Diaferio and Geller (2025)](https://arxiv.org/abs/2505.04694). The authors' IllustrisTNG and Abell 2261 results remain unreplicated here. No endorsement is implied.
+
+## How it works
+
+```mermaid
+flowchart LR
+    P["Calibrated radial profile"] --> C["C11 response matrices"]
+    C --> L["Lensing likelihood"]
+    C --> D["Lensing + dynamics"]
+    L --> S["Seeded Metropolis chains"]
+    D --> S
+    S --> A["Mass and convergence profiles"]
+    S --> B["Uncertainties and diagnostics"]
+```
+
+Python and TypeScript call the same C functions. Input consists of calibrated aperture masses, reduced tangential shear, magnification counts and projected escape amplitudes with independent errors. The current format requires a velocity channel even for the lensing-only comparison. FITS support covers the project's LENSPROF 1 tables. Image reduction, source selection and two-dimensional sky mapping are separate tasks.
+
+## Quick start
+
+### Python
+
+In a virtual environment with a C11 compiler and Python headers, run the following commands from the repository root.
 
 ```sh
 python3 -m pip install "./bindings/python[fits]"
 python3 examples/compare.py
+python3 examples/profile_figure.py
 ```
 
-```python
-from cmi import fit, load
+### Native C
 
-profile = load("testdata/weak.json")
-lens = fit(profile, velocities=False)
-joint = fit(profile, keep_draws=True)
-print(lens["sigma"] / joint["sigma"])
-print(joint["rhat"], joint["bulk_ess"])
-```
-
-A ratio above one means that the estimated posterior standard deviation of a bin decreased. Check convergence and bias separately. The example compares both estimates with known synthetic truth.
-
-## Build the native library
+The library requires CMake 3.16 or later. Tests also use Python 3 to generate the shared fixture.
 
 ```sh
 cmake -S . -B build/native -DTESTING_ENABLED=ON -DCMAKE_BUILD_TYPE=Release
@@ -39,22 +63,76 @@ cmake --build build/example
 build/example/cmi_example
 ```
 
-Consumers use `find_package(cmi CONFIG REQUIRED)` and link `cmi::cmi`. The test fixture generator uses Python 3. See the [two-bin C example](examples/predict.c) and [units and buffer layouts](docs/architecture.md).
+The [C example](examples/predict.c) predicts an escape amplitude of **629.627 km/s** at 2.5 Mpc/h for the two-bin synthetic input. Both binding examples check the same value.
 
-| Entry point | Purpose |
+## Language bindings
+
+Download **checked-packages** from a successful [Binding packages run](https://github.com/Biglup/cluster-mass-inversion/actions/workflows/release.yml). Unzip it, verify the files with `sha256sum -c SHA256SUMS` and install the local archive. The registry columns link to the intended destinations after publication. Both packages are currently previews.
+
+| Binding | Install from the extracted artifact | Registry after release | Runnable example |
+| --- | --- | --- | --- |
+| [Python / CFFI](bindings/python/README.md) | `python3 -m pip install python/*.tar.gz` | [PyPI · cluster-mass-inversion](https://pypi.org/project/cluster-mass-inversion/) | [predict.py](bindings/python/examples/predict.py) |
+| [TypeScript / WebAssembly](bindings/typescript/README.md) | `npm install ./npm/*.tgz` | [npm · @biglup/cluster-mass-inversion](https://www.npmjs.com/package/@biglup/cluster-mass-inversion) | [predict.mjs](bindings/typescript/examples/predict.mjs) |
+
+<details>
+<summary><b>Python · inspect chains and convergence</b></summary>
+
+```python
+from cmi import fit, load
+
+profile = load("testdata/weak.json")
+lens = fit(profile, velocities=False)
+joint = fit(profile, keep_draws=True)
+print(lens["sigma"] / joint["sigma"])
+print(joint["rhat"], joint["bulk_ess"])
+```
+
+A ratio above one means the posterior standard deviation decreased in that bin. Check bias and convergence separately.
+</details>
+
+<details>
+<summary><b>TypeScript · compare both profiles in one call</b></summary>
+
+```ts
+import { fit, type Profile } from '@biglup/cluster-mass-inversion';
+
+export async function compare(profile: Profile) {
+  const { lens, joint } = await fit(profile);
+  return lens.density.map((bin, i) => bin.sd / joint.density[i].sd);
+}
+```
+
+Run inference in a Web Worker to keep a browser interface responsive.
+</details>
+
+## C interface
+
+Include [cmi/cmi.h](lib/include/cmi/cmi.h), use `find_package(cmi CONFIG REQUIRED)` and link `cmi::cmi`. The [binding umbrella](lib/include/cmi/simple/simple.h) remains available. All lengths count doubles. Buffers are caller-owned and must be disjoint.
+
+| Header | Responsibility |
 | --- | --- |
-| `cmi_prepare` | Validate a calibrated profile and precompute spherical mass and potential responses in place |
-| `cmi_predict` | Evaluate the observables for one parameter vector |
-| `cmi_sample` | Produce 1,000 retained draws from one seeded chain |
+| [prepare.h](lib/include/cmi/simple/prepare.h) | Validate a compact profile and precompute spherical mass and potential responses in place |
+| [predict.h](lib/include/cmi/simple/predict.h) | Predict all observables for one parameter vector |
+| [sample.h](lib/include/cmi/simple/sample.h) | Produce 1,000 retained rows from one seeded chain |
+| [error.h](lib/include/cmi/error.h) · [flags.h](lib/include/cmi/simple/flags.h) · [limits.h](lib/include/cmi/simple/limits.h) | Status codes, model options and storage bounds |
 
-## What the inputs mean
+## Engineering and verification
 
-The core fits azimuthally averaged radial bins. It accepts calibrated aperture masses, reduced tangential shear, magnification counts and projected escape amplitudes with independent errors. It cannot infer a sky map from pixels. The current format requires a velocity channel even for the lensing-only comparison. Python reads JSON and the project-specific LENSPROF 1 FITS tables. The [WebAssembly binding](bindings/typescript/README.md) accepts typed profile objects.
+| Check | Scope |
+| --- | --- |
+| [C and CMake](scripts/native.sh) | GCC and Clang, standalone installed consumer, analytical mass and potential checks, ASan, UBSan and Valgrind |
+| [Static analysis](.github/workflows/static-code-analysis.yml) | Header isolation, Doxygen, formatting, Cppcheck and a dedicated [MISRA C:2012 scan](MISRA.md) |
+| [CBMC](proofs/cbmc) | Four bounded contracts covering input guards, layout arithmetic and sampler indices |
+| [Fuzzing](fuzz/profile.c) | A bounded smoke test for mutated profile fields and prediction parameters |
+| [Packaging](.github/workflows/release.yml) | Installable Python and npm archives, examples, numerical conformance and SHA-256 checksums |
 
-## Engineering and validation
+## Documentation
 
-- [Shared synthetic profiles and tolerances](testdata/README.md) and [binding requirements](bindings/README.md)
-- [CI workflow](.github/workflows/ci.yml) with GCC, Clang, sanitizers, Valgrind, libFuzzer, Cppcheck, CBMC and packaged binding checks
-- [MISRA C:2012 analysis scope](MISRA.md) and [bounded proof contracts](docs/assurance.md)
+- [Physical units, data layout and assumptions](docs/architecture.md)
+- [Synthetic data and numerical tolerances](testdata/README.md)
+- [Binding conventions](bindings/README.md) and [release process](docs/releases.md)
+- [Verification commands and limits](docs/assurance.md)
 
-The [Apache-2.0 license](LICENSE) applies by default. The C files marked BSD-3-Clause retain [their license](LICENSES/BSD-3-Clause.txt). See [NOTICE](NOTICE).
+## License
+
+The [Apache-2.0 license](LICENSE) applies by default. Files marked BSD-3-Clause retain [their license](LICENSES/BSD-3-Clause.txt). Include both notices when distributing compiled packages. See [NOTICE](NOTICE).

@@ -1,6 +1,14 @@
 # Architecture and units
 
-The design follows [Biglup/twdiw-verify](https://github.com/Biglup/twdiw-verify), particularly its single public boundary and shared conformance tests. The reference project's code, assurances, languages and license do not transfer automatically. English is the documentation language.
+The [public umbrella](../lib/include/cmi/cmi.h) and [binding interface](../lib/include/cmi/simple/simple.h) expose the same numeric ABI. Each function has a self-contained header. Return codes, option bits and array limits use separate headers so that a consumer can include a single operation. The Python extension reads declarations from those headers. The WebAssembly bridge includes the same umbrella.
+
+| Internal header | Responsibility |
+| --- | --- |
+| [dimensions.h](../lib/src/dimensions.h) and [layout.h](../lib/src/layout.h) | Workspace bounds and checked element offsets |
+| [grid.h](../lib/src/grid.h) | Quadrature nodes, weights and borrowed radial edges used during preparation |
+| [model.h](../lib/src/model.h) | Borrowed model view shared by prediction and sampling |
+| [sampling.h](../lib/src/sampling.h) | Simulation state transitions and row retention |
+| [validation.h](../lib/src/validation.h) and [numeric.h](../lib/src/numeric.h) | Profile validation and the native or WASM math interface |
 
 The native C library owns quadrature, mass and potential responses, forward predictions, priors, likelihood and Metropolis sampling. It uses caller buffers, no heap allocation and no I/O. Python CFFI and the WebAssembly bridge use [the same API](../lib/include/cmi/simple/simple.h). The WebAssembly instance has its own scratch memory. Each fit gets a new instance. Python and TypeScript still summarize the returned draws in their own languages. This allows full rank diagnostics and optional chains in Python and lighter summaries in the browser.
 

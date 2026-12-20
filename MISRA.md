@@ -1,6 +1,6 @@
 # MISRA C:2012 engineering record
 
-The project targets MISRA C:2012. [scripts/scan.sh](scripts/scan.sh) checks the production C translation units in lib/src and bindings/typescript/bridge.c, including their project headers. It runs the [Cppcheck open-source MISRA add-on](https://cppcheck.sourceforge.io/misra.php) with style diagnostics enabled and no project suppressions. The baseline uses Ubuntu 24.04 Cppcheck 2.13.0. A deliberate missing declaration in a generated control file must trigger rule 8.4 and a nonzero exit. The production scan then requires an empty diagnostic log. A separate run includes warning, style, portability and performance checks.
+The project targets MISRA C:2012. [scripts/misra/check_misra.sh](scripts/misra/check_misra.sh) checks the production C translation units in lib/src and bindings/typescript/bridge.c, including their project headers. It runs the [Cppcheck open-source MISRA add-on](https://cppcheck.sourceforge.io/misra.php) with style diagnostics enabled and no project suppressions. The baseline uses Ubuntu 24.04 Cppcheck 2.13.0. A deliberate missing declaration in a generated control file must trigger rule 8.4 and a nonzero exit. The production scan then requires an empty diagnostic log. The [general scan](scripts/scan.sh) enables all Cppcheck groups and excludes missing system include reports, unused functions and the tool inventory notice. These exclusions do not apply to the MISRA job.
 
 No rule deviations have been authorized. No proprietary guideline text is redistributed. Tests, demonstrations, generated code, third-party libraries, CFFI glue, analysis harnesses, Python and TypeScript are outside this C guideline scan.
 
@@ -14,3 +14,11 @@ The community add-on covers a subset of guidelines. A clean run records the resu
 4. Have an independent reviewer reconcile mandatory and required guidelines, document any justified deviations, then produce a compliance summary for a tagged configuration.
 
 Use the [verification record](docs/assurance.md) alongside this analysis. Bounded proofs and tests complement guideline review.
+
+## Reproduce the pull request check
+
+Run `bash scripts/misra/check_misra.sh` from the repository root in the Ubuntu 24.04 tool environment. The [Static Code Analysis workflow](.github/workflows/static-code-analysis.yml) exposes **MISRA C 2012** as a separate check. The `misra-c2012` artifact holds the Cppcheck file inventory, diagnostic log and Markdown summary. A missing translation unit fails the check.
+
+The [reference project](https://github.com/Biglup/twdiw-verify/blob/3f2ef9b1690f01a9e97748c615781c4d72721b09/.github/workflows/static-code-analysis.yml) supplies licensed descriptions through MISRA2012_RULESET and produces a PDF using Biglup's reporting action. Here the scan uses rule identifiers. It runs on every PR including forks, without access to a licensed text or write permissions.
+
+The optional PDF job is limited to a manual run on main. It requires the repository variable CMI_MISRA_PDF set to true and an authorized base64-encoded MISRA2012_RULESET secret. It passes only numbers, categories, placeholder descriptions and scan metadata to the pinned reporting action. It is disabled by default. The rule inventory in a generated report cannot establish whether every listed guideline was evaluated.

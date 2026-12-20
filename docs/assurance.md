@@ -4,10 +4,11 @@ Run the [CI commands](../.github/workflows/ci.yml) from a fresh checkout. The fu
 
 | Command | What it checks |
 | --- | --- |
-| `bash scripts/scan.sh` | Cppcheck, a [MISRA control and scan](../MISRA.md), clang-format 18 |
+| `bash scripts/scan.sh` | General Cppcheck, clang-format 18, standalone headers and public Doxygen documentation |
+| `bash scripts/misra/check_misra.sh` | [MISRA control and scan](../MISRA.md), production translation unit inventory and report |
 | `sh scripts/native.sh` | CTest, installed CMake consumer, ASan and UBSan in Debug, Valgrind on both release tests |
 | `sh scripts/fuzz.sh` | 512 libFuzzer executions mutating individual fields of a compact two-bin input or a parameter vector with ASan, UBSan and float-cast checks |
-| `sh scripts/bindings.sh` | Python archive to wheel in an isolated target, FITS/JSON consistency, TypeScript compilation and Node execution of embedded WASM |
+| `bash scripts/bindings.sh` | Python archive to wheel in an isolated target, FITS/JSON consistency, npm pack, offline consumer installation, TypeScript declarations and Node execution of embedded WASM |
 | `bash scripts/run-cbmc.sh` | Production C contracts with [CBMC 6.11.0](https://github.com/diffblue/cbmc/releases/tag/cbmc-6.11.0) |
 
 ## Bounded proof contracts
