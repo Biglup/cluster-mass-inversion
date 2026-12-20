@@ -25,13 +25,13 @@ The [reference project](https://github.com/Biglup/twdiw-verify/blob/3f2ef9b1690f
 
 ## Generate the optional PDF
 
-The PDF is a separate manual job. It uses the same successful scan and the [Biglup report action](https://github.com/Biglup/misra-compliance-github-action/tree/4eddc3a3a4286abed074a8eac20bb797496793bb). The action labels a clean scan “Compliant” based on the absence of findings. Interpret that label only within the automated coverage described above.
+The PDF is a separate manual job. The [report generator](scripts/misra/report.py) reads the scan inventory, diagnostic log and control result. It refuses to produce a clean summary on incomplete or inconsistent evidence. Its second page lists rule numbers and categories for reference. Only the production scan provides evidence of findings.
+
+**Historical report warning.** The original PDF for [run 50640229488](https://github.com/Biglup/cluster-mass-inversion/actions/runs/50640229488) contains [fixed examples from the upstream template](https://github.com/Biglup/misra-compliance-github-action/blob/4eddc3a3a4286abed074a8eac20bb797496793bb/pdf/render-suppresions.js#L70-L93). Those examples do not describe this library. Use that run's `misra-c2012` scan artifact for the original results. The local generator omits those examples and makes no individual rule compliance claims.
 
 1. In [Actions secrets](https://github.com/Biglup/cluster-mass-inversion/settings/secrets/actions), check that `MISRA2012_RULESET` is present. The workflow expects an authorized base64-encoded rules file. Keep its contents out of the repository.
 2. In [Actions variables](https://github.com/Biglup/cluster-mass-inversion/settings/variables/actions), set the **repository variable** `CMI_MISRA_PDF` to `true`. It is independent of the publication setting.
 3. Open [Static Code Analysis](https://github.com/Biglup/cluster-mass-inversion/actions/workflows/static-code-analysis.yml), choose **Run workflow**, select **main** and run it. This job is skipped on pushes, pull requests and dispatches from other refs.
 4. Open the successful run and download `misra-report-<short commit>` under **Artifacts**. The separate `misra-c2012` artifact holds the scan diagnostics and inventory.
 
-The workflow passes rule numbers, categories, placeholder descriptions and scan metadata to the reporter. The report in this public repository is downloadable. To disable future PDF runs, remove the variable or set it to `false`. The normal MISRA check continues to run.
-
-The [logo](assets/misra_c.png) follows the asset path used by the Biglup reporter for pull request comments. A manual workflow run has no pull request to comment on.
+Only identifiers and categories are extracted from the authorized catalogue. The workflow uploads the generated PDF separately from the scan diagnostics. The [logo](assets/misra_c.png) uses the same path as the other Biglup projects. To disable future PDF runs, remove the variable or set it to `false`. PR checks continue to run.
