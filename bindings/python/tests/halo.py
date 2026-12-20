@@ -1,0 +1,146 @@
+# Copyright 2026 Biglup Labs
+# SPDX-License-Identifier: Apache-2.0
+"""Independent spherical projection and correlated convergence checks."""
+
+# INCLUDES ********************************************************************
+
+from math import cosh, pi, sqrt
+
+import numpy as np
+from astropy import units as u
+from astropy.cosmology import FlatLambdaCDM
+from scipy.integrate import quad
+
+from cmi.halo import compose_covariance, fit_nfw, nfw_kappa
+
+# CONSTANTS *******************************************************************
+
+COSMOLOGY = FlatLambdaCDM(H0=70, Om0=.3)
+DENSITY = COSMOLOGY.critical_density(.25).to(u.Msun / u.Mpc**3)
+MASS = 16.
+CONCENTRATION = 3.5
+RADIUS = (3 * MASS * 1.e14 * u.Msun / COSMOLOGY.h / (800 * pi * DENSITY)) ** (1 / 3)
+SCALE = RADIUS.to_value(u.Mpc) * COSMOLOGY.h / CONCENTRATION
+GEOMETRY = dict(rho_critical=DENSITY.value / (1.e14 * COSMOLOGY.h**2), sigma_critical=35.)
+
+# INTERNAL FUNCTIONS **********************************************************
+
+
+def _reference(edges):
+    """Integrate the 3D density along each sight line and over projected area."""
+    def shell(x):
+        """Return the spherical mass integrand in units of 4 pi rho_s r_s^3."""
+        return x / (1 + x)**2
+
+    def sight_line(t, x):
+        """Use z = R sinh(t) to resolve the central cusp."""
+        return 1 / (1 + x * cosh(t))**2
+
+    def surface(fraction, inner, outer):
+        """Sample a radius uniformly in enclosed area and integrate both half lines."""
+        x = sqrt(inner**2 + fraction * (outer**2 - inner**2))
+        return 2 * quad(sight_line, 0, 60, args=(x,), epsabs=0, epsrel=2.e-12)[0]
+
+    density = MASS / (4 * pi * SCALE**3 * quad(shell, 0, CONCENTRATION)[0])
+    means = []
+    inner = 0.
+    for outer in edges / SCALE:
+        means.append(quad(surface, 0, 1, args=(inner, outer), epsabs=0, epsrel=2.e-11)[0])
+        inner = outer
+    return density * SCALE * np.array(means) / GEOMETRY['sigma_critical']
+
+
+def _result(kappa):
+    """Include a correlated exterior parameter outside the convergence block."""
+    size = len(kappa)
+    labels = ['kappa_' + str(i) for i in range(size)] + ['kappa_ext', 'q']
+    statistical = np.eye(size + 2) * 1.e-6 + 2.e-7
+    return dict(names=labels, covariance=statistical, kappa=kappa)
+
+
+def _check_covariance():
+    """Verify the marginal block, signed correlations and independent component checks."""
+    result = _result([.5, .2, .1])
+    vector = np.array([.01, -.002, .003])
+    cosmic = np.outer(vector, vector)
+    intrinsic = np.diag([.001, 0, .002])
+    total = compose_covariance(result, lss=cosmic, intrinsic=intrinsic)
+    np.testing.assert_allclose(total, np.eye(3) * 1.e-6 + 2.e-7 + cosmic + intrinsic)
+    np.testing.assert_allclose(result['covariance'], np.eye(5) * 1.e-6 + 2.e-7)
+    for invalid in (np.eye(5), np.ones(3), np.eye(3) * np.nan, np.eye(3, dtype=complex),
+                    np.ma.masked_equal(np.eye(3), 1),
+                    -np.eye(3) * 1.e-16, np.tril(np.ones((3, 3))),
+                    [[1, .9, .9], [.9, 1, -.9], [.9, -.9, 1]],
+                    [[0, 1.e-30, 0], [1.e-30, 1, 0], [0, 0, 1]]):
+        with np.testing.assert_raises(ValueError):
+            compose_covariance(result, lss=invalid, intrinsic=intrinsic)
+        with np.testing.assert_raises(ValueError):
+            compose_covariance(result, lss=cosmic, intrinsic=invalid)
+    for invalid in ({}, dict(result, names=result['names'][::-1]),
+                    dict(result, names=result['names'] + ['q']), dict(result, kappa=[1, 2]),
+                    dict(result, kappa=[1, 2, np.inf]), dict(result, covariance=np.eye(3)),
+                    dict(result, covariance=np.diag([1., 1., 1., 1., -1.]))):
+        with np.testing.assert_raises(ValueError):
+            compose_covariance(invalid, lss=cosmic, intrinsic=intrinsic)
+
+
+def _check_projection():
+    """Compare the disk, broad and thin rings, including both sides of the scale radius."""
+    edges = SCALE * np.array([1.e-8, .001, .35, .5, 1 - 1.e-10, 1., 1 + 1.e-10, 2., 30.])
+    model = nfw_kappa(edges, MASS, CONCENTRATION, **GEOMETRY)
+    np.testing.assert_allclose(model, _reference(edges), rtol=1.e-9)
+    np.testing.assert_allclose(nfw_kappa(edges, MASS, CONCENTRATION,
+                                         rho_critical=GEOMETRY['rho_critical'], sigma_critical=70.),
+                               model / 2)
+    for invalid in ([], [0], [-1], [1, 1], [1, .5], [np.nan], [[1]], [20], edges * u.Mpc):
+        with np.testing.assert_raises(ValueError):
+            nfw_kappa(invalid, MASS, CONCENTRATION, **GEOMETRY)
+    for name in ('mass_200c', 'concentration_200c', 'rho_critical', 'sigma_critical'):
+        for invalid in (0, -1, [1], np.inf, np.nan, 1.e14, True):
+            parameters = dict(GEOMETRY, mass_200c=MASS, concentration_200c=CONCENTRATION)
+            parameters[name] = invalid
+            with np.testing.assert_raises(ValueError):
+                nfw_kappa(edges, **parameters)
+
+
+def _check_fit():
+    """Recover known parameters and check the correlated quadratic form with noise."""
+    edges = SCALE * np.geomspace(.1, 7, 10)
+    truth = _reference(edges)
+    result = _result(truth)
+    size = len(edges)
+    cosmic = 5.e-7 * np.ones((size, size))
+    intrinsic = np.diag((.01 * truth)**2)
+    inputs = dict(GEOMETRY, lss=cosmic, intrinsic=intrinsic)
+    recovered = fit_nfw(result, edges, **inputs)
+    actual = [recovered['mass_200c'], recovered['concentration_200c'], recovered['radius_200c']]
+    np.testing.assert_allclose(actual, [MASS, CONCENTRATION, SCALE * CONCENTRATION], rtol=1.e-7)
+    assert recovered['chi2'] < 1.e-12
+    assert recovered['dof'] == size - 2
+    covariance = result['covariance'][:size, :size] + cosmic + intrinsic
+    noise = np.linalg.cholesky(covariance) @ np.random.default_rng(2261).normal(size=size)
+    noisy = fit_nfw(dict(result, kappa=truth + noise), edges, **inputs)
+    difference = truth + noise - noisy['kappa']
+    chi2 = difference @ np.linalg.solve(covariance, difference)
+    np.testing.assert_allclose(noisy['chi2'], chi2)
+    np.testing.assert_allclose(noisy['whitened_residuals'] @ noisy['whitened_residuals'], chi2)
+    np.testing.assert_allclose([noisy['mass_200c'], noisy['concentration_200c']],
+                               [MASS, CONCENTRATION], rtol=.05)
+    zeros = np.zeros_like(covariance)
+    with np.testing.assert_raises(ValueError):
+        fit_nfw(dict(result, covariance=zeros, names=result['names'][:size]), edges,
+                lss=zeros, intrinsic=zeros, **GEOMETRY)
+    with np.testing.assert_raises(ValueError):
+        fit_nfw(result, edges[:-1], **inputs)
+    with np.testing.assert_raises(ValueError):
+        fit_nfw(_result(truth[:2]), edges[:2], lss=np.eye(2), intrinsic=np.eye(2), **GEOMETRY)
+    limited = fit_nfw(dict(result, kappa=truth * .01), edges, **inputs)
+    assert limited['active_bounds'][0] == -1
+    print('NFW M200c, c200c, R200c', recovered['mass_200c'], recovered['concentration_200c'],
+          recovered['radius_200c'], 'noisy chi2', noisy['chi2'])
+
+
+if __name__ == '__main__':
+    _check_covariance()
+    _check_projection()
+    _check_fit()
