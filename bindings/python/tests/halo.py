@@ -84,6 +84,31 @@ def _check_covariance():
             compose_covariance(invalid, lss=cosmic, intrinsic=intrinsic)
 
 
+def _check_masked_inputs():
+    """Reject missing variances, convergence and radii inside numeric sequences."""
+    result = _result([.5, .2, .1])
+    matrix = np.eye(3)
+    rows = np.ma.array(matrix, mask=np.eye(3, dtype=bool))
+    statistical = np.ma.array(result['covariance'], mask=np.eye(5, dtype=bool))
+    missing = np.ma.array(.2, mask=True)
+    expected = compose_covariance(result, lss=matrix, intrinsic=matrix)
+    for sequence in (list, tuple):
+        values = sequence(matrix.tolist())
+        np.testing.assert_allclose(compose_covariance(result, lss=values, intrinsic=values), expected)
+        with np.testing.assert_raises_regex(ValueError, 'Masked'):
+            compose_covariance(result, lss=sequence(rows), intrinsic=matrix)
+        with np.testing.assert_raises_regex(ValueError, 'Masked'):
+            compose_covariance(result, lss=matrix, intrinsic=sequence(rows))
+        with np.testing.assert_raises_regex(ValueError, 'Masked'):
+            compose_covariance(dict(result, covariance=sequence(statistical)),
+                               lss=matrix, intrinsic=matrix)
+        with np.testing.assert_raises_regex(ValueError, 'Masked'):
+            fit_nfw(_result(sequence([.5, missing, .1])), [.1, .2, .3],
+                    lss=matrix, intrinsic=matrix, **GEOMETRY)
+        with np.testing.assert_raises_regex(ValueError, 'Masked'):
+            nfw_kappa(sequence([.1, missing, .3]), MASS, CONCENTRATION, **GEOMETRY)
+
+
 def _check_projection():
     """Compare the disk, broad and thin rings, including both sides of the scale radius."""
     edges = SCALE * np.array([1.e-8, .001, .35, .5, 1 - 1.e-10, 1., 1 + 1.e-10, 2., 30.])
@@ -142,5 +167,6 @@ def _check_fit():
 
 if __name__ == '__main__':
     _check_covariance()
+    _check_masked_inputs()
     _check_projection()
     _check_fit()

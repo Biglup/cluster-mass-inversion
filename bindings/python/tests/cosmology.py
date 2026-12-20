@@ -69,6 +69,18 @@ class Cosmology(unittest.TestCase):
         self.assertTrue(_numbers(values, 1).flags.aligned)
         self.assertEqual(calibrate(1., values, values), calibrate(1., [2.], [2.]))
 
+    def test_masked_population(self):
+        """Detect missing source redshifts and weights before numeric conversion."""
+        expected = calibrate(.2, [1., 2.], [1., 2.])
+        for sequence in (list, tuple):
+            values = sequence([1., 2.])
+            missing = sequence([1., np.ma.array(2., mask=True)])
+            self.assertEqual(calibrate(.2, values, values), expected)
+            with self.assertRaisesRegex(ValueError, 'Masked'):
+                calibrate(.2, missing, values)
+            with self.assertRaisesRegex(ValueError, 'Masked'):
+                calibrate(.2, values, missing)
+
     def test_reference(self):
         """Distinguish the two published A2261 redshifts and a finite source plane."""
         for lens, surface in ((.225, 34.16251683525), (.224, 34.26808425512)):

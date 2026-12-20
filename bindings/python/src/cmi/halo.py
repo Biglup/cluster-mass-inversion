@@ -10,6 +10,8 @@ import numpy as np
 from scipy.linalg import solve_triangular
 from scipy.optimize import least_squares
 
+from . import _core as core
+
 # CONSTANTS *******************************************************************
 
 _MASS_BOUNDS = (1., 100.)
@@ -24,8 +26,9 @@ _THIN_ANNULUS = 1.e-5
 
 def _array(value, name):
     """Require finite real numbers in the declared units without implicit conversions."""
+    core.require_unmasked(value)
     data = np.asarray(value)
-    if hasattr(value, 'unit') or np.ma.is_masked(value) or data.dtype.kind not in 'iuf':
+    if hasattr(value, 'unit') or data.dtype.kind not in 'iuf':
         raise ValueError('Expected real numbers in profile units for ' + name)
     data = data.astype(float, copy=False)
     if not np.isfinite(data).all():
@@ -163,7 +166,7 @@ def fit_nfw(result, edges, *, rho_critical, sigma_critical, lss, intrinsic):
     """
     geometry = _geometry(edges, rho_critical, sigma_critical)
     covariance = compose_covariance(result, lss=lss, intrinsic=intrinsic)
-    observed = np.asarray(result['kappa'], dtype=float)
+    observed = _array(result['kappa'], 'kappa')
     if observed.size != geometry[0].size or observed.size < 3:
         raise ValueError('Expected at least three matching radial bins')
     try:

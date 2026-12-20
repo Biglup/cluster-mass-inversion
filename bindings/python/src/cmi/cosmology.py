@@ -6,6 +6,7 @@
 
 import numpy as np
 
+from . import _core as core
 from ._native import ffi, lib
 
 # CONSTANTS *******************************************************************
@@ -18,9 +19,9 @@ _REFERENCE = 20000.
 
 def _numbers(value, dimension):
     """Return aligned, contiguous doubles for dimensionless values of the specified rank."""
+    core.require_unmasked(value)
     data = np.asarray(value)
-    if (hasattr(value, 'unit') or np.ma.is_masked(value) or data.dtype.kind not in 'iuf'
-            or data.ndim != dimension):
+    if hasattr(value, 'unit') or data.dtype.kind not in 'iuf' or data.ndim != dimension:
         raise ValueError('Expected dimensionless real values with the specified shape')
     return np.require(data, dtype=float, requirements=['C', 'A'])
 
