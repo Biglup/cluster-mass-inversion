@@ -2,13 +2,22 @@
 
 A radial inversion estimates the mean convergence in a central disk and successive annuli. A spherical Navarro-Frenk-White (NFW) fit summarizes those measurements with a three-dimensional mass and concentration. Use the reconstructed profile once. Reusing any observations from the inversion as independent constraints would count them twice.
 
+The [C11 halo API](../lib/include/cmi/halo.h) implements all four operations. Python calls it through CFFI. TypeScript runs the same code in WebAssembly in a browser or Node. The fit runs locally in each environment.
+
+| Operation | C | Python (`cmi.halo`) | TypeScript |
+| --- | --- | --- | --- |
+| Density and enclosed mass | `cmi_nfw_profile` | `nfw_profile` | `nfwProfile` |
+| Disk and ring means | `cmi_nfw_kappa` | `nfw_kappa` | `nfwKappa` |
+| Total convergence covariance | `cmi_compose_covariance` | `compose_covariance` | `composeCovariance` |
+| Conditional least squares | `cmi_fit_nfw` | `fit_nfw` | `fitNfw` |
+
 ## Convergence covariance
 
 [Umetsu et al., equations 36 and 41](https://arxiv.org/html/2505.04694v2#S6.E41) distinguish three contributions to the covariance of the profile.
 
 | Term | Meaning | Source |
 | --- | --- | --- |
-| Statistical | Posterior covariance of the reconstructed convergence | The first K rows and columns of the covariance from `cmi.fit` |
+| Statistical | Posterior covariance of the reconstructed convergence | The leading K by K block from Python `fit` or the convergence covariance from TypeScript `fit` |
 | Large-scale structure | Uncorrelated matter along the line of sight | Caller-supplied `lss` |
 | Intrinsic | Scatter at fixed halo mass, including variations in projection | Caller-supplied `intrinsic` |
 
@@ -16,7 +25,7 @@ For K outer edges, each additional matrix has shape K by K in dimensionless conv
 
 `compose_covariance(result, lss=lss, intrinsic=intrinsic)` adds the three terms. The statistical block starts at `kappa_0` and ends at `kappa_(K-1)`. It marginalizes over the remaining fitted parameters, including any exterior convergence. The sum assumes no cross covariance between contributions. Check that no source of scatter appears twice. Explicit zero matrices omit those contributions and require a scientific justification.
 
-Each matrix must be finite, symmetric and positive semidefinite. The fit requires a positive definite sum so the residuals can be whitened without regularization.
+Each matrix must be finite, symmetric to relative tolerance 10⁻¹² and positive semidefinite, including any nuisance parameters. A zero variance requires a zero row and column. The fit requires a positive definite sum. To reject numerically singular inputs, the solver checks the correlation matrix after subtracting 32 K times double precision machine epsilon from its diagonal. Whitening uses the original covariance without regularization.
 
 ## Physical scales
 
@@ -24,7 +33,7 @@ Use physical distances at the lens redshift and the same dimensionless Hubble pa
 
 | Quantity | Unit | Accepted range |
 | --- | --- | --- |
-| Outer edges, strictly increasing | Mpc/h | [1e-12, 20) |
+| Spherical radius or strictly increasing outer edges | Mpc/h | [1e-12, 20) |
 | `rho_critical`, critical volume density at the lens | 10^14 h² solar masses/Mpc³ | [0.001, 10] |
 | `sigma_critical`, lensing critical surface density for the reconstructed convergence | 10^14 h solar masses/Mpc² | [0.001, 10^8] |
 | `mass_200c`, mass within the overdensity sphere | 10^14 solar masses/h | [1, 100] |
@@ -34,11 +43,54 @@ The density ranges are broad checks for unit mistakes. They cannot verify the co
 
 ## Projection and fit
 
-The spherical density is proportional to 1 / [x (1 + x)²], with x the radius divided by the scale radius. The sphere of radius R200c encloses the specified mass at mean density 200 times the critical volume density. This fixes the density normalization. The projection extends along the entire line of sight, including matter outside R200c.
+The spherical density is proportional to 1 / [x (1 + x)²], with x the radius divided by the scale radius. The sphere of radius R200c encloses the specified mass at mean density 200 times the critical volume density. This fixes the density normalization. The spherical profile reports `density` and `enclosed_mass` at the supplied radius, in the same units as the critical volume density and halo mass respectively. It also gives `radius_200c` and `scale_radius` in physical Mpc/h. The projection extends along the entire line of sight, including matter outside R200c.
 
 `nfw_kappa` uses the [projected NFW profile of Wright and Brainerd, equations 11 and 13](https://arxiv.org/pdf/astro-ph/9908213#page=5). The first edge bounds a disk starting at zero. Each following ring uses the difference of the two enclosed cylindrical masses divided by the ring area and critical surface density. The calculation uses a logarithmic rearrangement near zero and a series near the scale radius. For a fractional width below 0.00001, the local surface density at the midpoint avoids subtracting nearly equal masses.
 
-Given a profile, its inversion result and both extra covariances, fit all K bins together.
+Projection accepts more bins than fitting. The C and Python interfaces accept a positive count representable as a C `int`. WebAssembly accepts up to 8192 outer edges. Covariance composition accepts 1 to 64 bins. Fitting requires 3 to 64 bins with reconstructed convergence in [0, 5].
+
+For a lower triangular Cholesky factor L of the fixed total covariance, the solver computes `whitened_residuals` by solving L w = observed convergence minus model convergence. Their squared norm is `chi2`. This objective assumes Gaussian residuals.
+
+The solver starts at mass 10 and concentration 4 and varies their logarithms within the [section VI.2 bounds](https://arxiv.org/html/2505.04694v2#S6.SS2). It estimates derivatives by bounded finite differences and takes damped Gauss-Newton steps. A rejected step increases the damping. The solver accepts only a smaller residual norm and stops when both coordinates satisfy a first-order test along feasible directions. It allows up to 200 iterations and 24 trials per step. A successful fit can be a local minimum.
+
+## Using the C API
+
+This example uses three illustrative measurements and separate statistical, large-scale structure and intrinsic covariances. All matrices are row-major. The statistical covariance can have P rows and columns, with K ≤ P ≤ `CMI_MAX_PARAMETERS` (71). The convergence parameters must come first. Allocate separate output buffers with capacities in doubles.
+
+```c
+#include <cmi/cmi.h>
+#include <stdio.h>
+
+/** Fit a central disk and two annuli with correlated convergence errors. */
+int
+main(void)
+{
+  const double edges[] = { 0.1, 0.3, 1.0 };
+  const double observed[] = { 0.45, 0.25, 0.08 };
+  const double statistical[] = { 4.e-4, 0., 0., 0., 2.e-4, 0., 0., 0., 1.e-4 };
+  const double lss[] = { 2.e-5, 1.e-5, 0., 1.e-5, 2.e-5, 1.e-5, 0., 1.e-5, 2.e-5 };
+  const double intrinsic[] = { 1.e-4, 0., 0., 0., 5.e-5, 0., 0., 0., 1.e-5 };
+  double total[9];
+  cmi_nfw_fit_t halo;
+  int status = cmi_compose_covariance(statistical, 3, lss, intrinsic, 3, total, 9);
+  if (status == CMI_OK)
+  {
+    status = cmi_fit_nfw(edges, observed, 3, 0.004, 35., total, &halo);
+  }
+  if (status != CMI_OK)
+  {
+    return 1;
+  }
+  printf("M200c %.6g  c200c %.6g  chi2 %.6g\n", halo.mass_200c, halo.concentration_200c, halo.chi2);
+  return 0;
+}
+```
+
+Link against `cmi::cmi`. Read outputs only after `CMI_OK`. Invalid inputs return `CMI_INVALID`, short output buffers return `CMI_CAPACITY`, and numerical failures including lack of convergence return `CMI_NUMERIC`. Only the first K entries of each result vector are defined for this fit.
+
+## Using an inversion result
+
+Python takes the named covariance returned by `cmi.fit`. TypeScript accepts either the lensing or the joint result from `fit`. Both bindings require explicit `lss` and `intrinsic` matrices and return the combined `covariance` alongside the fit.
 
 ```python
 from cmi.halo import fit_nfw
@@ -49,8 +101,18 @@ print(halo['mass_200c'], halo['concentration_200c'], halo['radius_200c'])
 print(halo['chi2'], halo['dof'], halo['active_bounds'])
 ```
 
-The fit requires at least three bins. It treats the total covariance as fixed and the residuals as Gaussian. For a lower triangular Cholesky factor L of the total covariance, solving L w = observed convergence minus model convergence gives `whitened_residuals`. Their squared norm is `chi2`. The optimizer starts at mass 10 and concentration 4 and varies both logarithms within the [section VI.2 bounds](https://arxiv.org/html/2505.04694v2#S6.SS2).
+```ts
+import { fit, fitNfw } from '@biglup/cluster-mass-inversion';
 
-The returned `radius_200c` is in physical Mpc/h. The result also contains the model `kappa`, total `covariance`, number of function `evaluations` and nominal `dof` of K minus two. The two `active_bounds` values refer to mass and concentration in that order. A value of -1 or +1 indicates a lower or upper bound, respectively. An active bound limits the interpretation of the nominal degrees of freedom.
+const { joint } = await fit(profile);
+const halo = await fitNfw(joint, profile.edges, {
+  rhoCritical, sigmaCritical: profile.sigma, lss, intrinsic,
+});
+console.log(halo.mass_200c, halo.concentration_200c, halo.chi2);
+```
+
+## Interpreting the result
+
+The returned `radius_200c` is in physical Mpc/h. The fitted `kappa` and `whitened_residuals` follow the input radial order. The `evaluations` count includes trial and derivative projections. The nominal `dof` is K minus two. The two `active_bounds` values refer to mass and concentration in that order. A value of -1, 0 or +1 indicates a lower bound, interior solution or upper bound, respectively. An active bound limits the interpretation of the nominal degrees of freedom.
 
 This is a conditional least-squares estimate. It supplies neither marginalized posterior intervals nor models for the two extra covariance terms. Reproducing the A2261 analysis would require its reconstructed profile, covariance inputs and posterior inference.

@@ -23,7 +23,7 @@
 
 /* STATIC VARIABLES *************************************************************/
 
-static double input[CMI_MAX_INPUT];
+static double input[(CMI_MAX_PARAMETERS * CMI_MAX_PARAMETERS) + (2 * CMI_NFW_MAX_BINS * CMI_NFW_MAX_BINS)];
 static double output[CMI_KEEP * CMI_MAX_ROW];
 static double parameters[CMI_MAX_PARAMETERS];
 static int expanded_length;
@@ -103,6 +103,67 @@ calibrate(double lens, int count, double omega_m, double reference)
       output[4] = result.w;
       output[5] = result.w2;
       output[6] = result.fg;
+    }
+  }
+  return status;
+}
+
+int
+nfw_profile(double radius, double mass, double concentration, double rho_critical)
+{
+  cmi_nfw_profile_t result;
+  const int status = cmi_nfw_profile(radius, mass, concentration, rho_critical, &result);
+  if (status == CMI_OK)
+  {
+    output[0] = result.density;
+    output[1] = result.enclosed_mass;
+    output[2] = result.radius_200c;
+    output[3] = result.scale_radius;
+  }
+  return status;
+}
+
+int
+nfw_kappa(int bins, double mass, double concentration, double rho_critical, double sigma_critical)
+{
+  return cmi_nfw_kappa(input, bins, mass, concentration, rho_critical, sigma_critical, output, CMI_MAX_INPUT);
+}
+
+int
+compose_covariance(int parameter_count, int bins)
+{
+  int status = CMI_INVALID;
+  if ((bins > 0) && (bins <= CMI_NFW_MAX_BINS) && (parameter_count >= bins) && (parameter_count <= CMI_MAX_PARAMETERS))
+  {
+    const int offset = parameter_count * parameter_count;
+    status = cmi_compose_covariance(input, parameter_count, &input[offset], &input[offset + (bins * bins)], bins, output, CMI_NFW_MAX_BINS * CMI_NFW_MAX_BINS);
+  }
+  return status;
+}
+
+int
+fit_nfw(int bins, double rho_critical, double sigma_critical)
+{
+  int status = CMI_INVALID;
+  if ((bins >= 3) && (bins <= CMI_NFW_MAX_BINS))
+  {
+    cmi_nfw_fit_t result;
+    status = cmi_fit_nfw(input, &input[bins], bins, rho_critical, sigma_critical, &input[2 * bins], &result);
+    if (status == CMI_OK)
+    {
+      output[0] = result.mass_200c;
+      output[1] = result.concentration_200c;
+      output[2] = result.radius_200c;
+      output[3] = result.chi2;
+      output[4] = (double)result.dof;
+      output[5] = (double)result.evaluations;
+      output[6] = (double)result.active_bounds[0];
+      output[7] = (double)result.active_bounds[1];
+      for (int i = 0; i < bins; i++)
+      {
+        output[8 + i] = result.kappa[i];
+        output[8 + bins + i] = result.whitened_residuals[i];
+      }
     }
   }
   return status;

@@ -63,15 +63,50 @@ The two error calculations describe the same illustrative measurement in km/s. F
 
 Use [distances and source weights](https://github.com/Biglup/cluster-mass-inversion/blob/main/docs/cosmology.md) from `cmi.cosmology.distances` and `cmi.cosmology.calibrate` for a flat matter and cosmological constant model. Supply separate source populations for shear and counts. The calibration intervals still require uncertainty estimates.
 
-For a [spherical NFW fit](https://github.com/Biglup/cluster-mass-inversion/blob/main/docs/halo.md), provide the critical volume density in 10¹⁴ h² solar masses/Mpc³ and the original profile normalization. Both additional convergence covariance matrices are required in the same disk and ring order as the inversion. The fit uses a fixed covariance and returns a conditional estimate.
+### Evaluate a spherical NFW halo
+
+`nfw_profile` returns the local three-dimensional density and enclosed mass at one physical radius, plus the overdensity and scale radii. `nfw_kappa` projects the same untruncated halo into a central disk and successive rings. Supply strictly increasing outer radii. The example uses a lens at redshift 0.225.
 
 ```python
+from cmi.cosmology import distances
+from cmi.halo import nfw_profile, nfw_kappa
+
+rho_critical = distances(0.225)["rho_critical"]
+sphere = nfw_profile(0.5, 16., 3.5, rho_critical=rho_critical)
+print(sphere["density"], sphere["enclosed_mass"], sphere["radius_200c"], sphere["scale_radius"])
+model = nfw_kappa([0.1, 0.2, 0.5], 16., 3.5, rho_critical=rho_critical, sigma_critical=35.)
+```
+
+Convert quantities to plain numbers before calling the functions. Output values use the same units.
+
+| Input | Unit | Range |
+| --- | --- | --- |
+| Radius or outer edge | Physical Mpc/h | [1e-12, 20) |
+| `mass_200c` | 10¹⁴ solar masses/h | [1, 100] |
+| `concentration_200c` | Dimensionless | [0.1, 10] |
+| `rho_critical` | 10¹⁴ h² solar masses/Mpc³ | [0.001, 10] |
+| `sigma_critical` | 10¹⁴ h solar masses/Mpc² | [0.001, 1e8] |
+
+### Fit reconstructed convergence
+
+For a [spherical NFW fit](https://github.com/Biglup/cluster-mass-inversion/blob/main/docs/halo.md), use the original profile normalization and critical volume density at the lens. The example continues with the synthetic `joint` result above and illustrative diagonal covariances. Replace both matrices with estimates of large-scale structure and intrinsic scatter for your data.
+
+```python
+import numpy as np
 from cmi.halo import compose_covariance, fit_nfw
 
+bins = len(profile["edges"])
+lss = np.eye(bins) * 0.002**2
+intrinsic = np.eye(bins) * 0.003**2
 covariance = compose_covariance(joint, lss=lss, intrinsic=intrinsic)
 halo = fit_nfw(joint, profile["edges"], rho_critical=rho_critical,
                sigma_critical=profile["sigma"], lss=lss, intrinsic=intrinsic)
+print(halo["mass_200c"], halo["concentration_200c"], halo["chi2"], halo["dof"])
 ```
+
+`compose_covariance` accepts 1 to 64 bins and up to 71 named parameters. Each added matrix must be square in convergence squared, with one row per bin in the original disk and ring order. All covariance components must be symmetric and positive semidefinite. The fit requires 3 to 64 bins, reconstructed convergence in [0, 5] and a numerically positive definite sum. Projection alone accepts grids longer than 64 bins.
+
+The fit holds the covariance fixed and returns a conditional estimate. The squared norm of `whitened_residuals` gives `chi2`. Check `active_bounds` for mass and concentration in that order. Values of -1 and 1 identify lower and upper limits, while 0 indicates an interior estimate.
 
 ## Verify a build
 

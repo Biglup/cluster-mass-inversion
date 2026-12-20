@@ -36,6 +36,9 @@
 #ifdef __wasm__
 extern double cmi_pow(double x, double y);
 extern double cmi_log(double x);
+extern double cmi_log1p(double x);
+extern double cmi_atan(double x);
+extern double cmi_atanh(double x);
 extern double cmi_exp(double x);
 extern double cmi_expm1(double x);
 extern double cmi_atan2(double y, double x);
@@ -46,6 +49,9 @@ extern double cmi_cos(double x);
 #else
 #define cmi_pow      pow
 #define cmi_log      log
+#define cmi_log1p    log1p
+#define cmi_atan     atan
+#define cmi_atanh    atanh
 #define cmi_exp      exp
 #define cmi_expm1    expm1
 #define cmi_atan2    atan2

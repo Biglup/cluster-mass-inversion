@@ -63,6 +63,23 @@ int distances(double z, double omega_m);
  */
 int calibrate(double lens, int count, double omega_m, double reference);
 
+/**
+ * \brief Write density, enclosed mass, overdensity radius and scale radius.
+ */
+int nfw_profile(double radius, double mass, double concentration, double rho_critical);
+/**
+ * \brief Read physical outer radii and write mean convergence for each bin.
+ */
+int nfw_kappa(int bins, double mass, double concentration, double rho_critical, double sigma_critical);
+/**
+ * \brief Read statistical, large-scale structure and intrinsic matrices in row-major order.
+ */
+int compose_covariance(int parameter_count, int bins);
+/**
+ * \brief Read edges, convergence and total covariance and write diagnostics and both model vectors.
+ */
+int fit_nfw(int bins, double rho_critical, double sigma_critical);
+
 #ifdef __cplusplus
 }
 #endif /* __cplusplus */

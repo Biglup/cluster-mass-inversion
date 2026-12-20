@@ -63,3 +63,39 @@ The optional second argument of `fit` reports completed chains from 1 to 4 for l
 The example gives 130 km/s in both calls. Pass `false` for a raw positive standard error to add 20% of the nonnegative amplitude in quadrature. Pass `true` if the supplied error already includes projection scatter. Verify which applies before storing the returned error in the amplitude pair. The solver uses the supplied errors unchanged.
 
 The [geometry functions](https://github.com/Biglup/cluster-mass-inversion/blob/main/docs/cosmology.md) use a flat matter and cosmological constant model. The defaults are Ωm = 0.3089 and reference redshift 20000. Supply population weights for each bin and independently estimated calibration intervals. See the [method paper](https://arxiv.org/abs/2505.04694).
+
+## Fit a spherical halo
+
+Use either inversion result to estimate the mass and concentration of a spherical Navarro-Frenk-White (NFW) halo. Pass the profile's original reference surface density and the critical volume density at the lens. Supply both additional covariances in convergence squared.
+
+```ts
+import {
+  distances, fit, fitNfw, type CovarianceOptions, type Profile,
+} from '@biglup/cluster-mass-inversion';
+
+export async function halo(profile: Profile, redshift: number, scatter: CovarianceOptions) {
+  const { rho_critical } = await distances(redshift);
+  const { joint } = await fit(profile);
+  return fitNfw(joint, profile.edges, {
+    rhoCritical: rho_critical, sigmaCritical: profile.sigma,
+    lss: scatter.lss, intrinsic: scatter.intrinsic,
+  });
+}
+```
+
+Both `lens` and `joint` always include `covariance`, the full K by K sample covariance of convergence across the 4,000 retained draws. The field is optional on `Fit` for compatibility. Halo functions require it and use each `density[i].center` as the measurement. The first bin is a disk, followed by consecutive annuli.
+
+| Async function | Result |
+| --- | --- |
+| `nfwProfile(radius, mass, concentration, { rhoCritical })` | Local `density`, `enclosed_mass`, `radius_200c` and `scale_radius`. |
+| `nfwKappa(edges, mass, concentration, geometry)` | A copied `Float64Array` of projected mean convergence for up to 8192 bins. |
+| `composeCovariance(result, { lss, intrinsic })` | A new `number[][]` containing the statistical convergence block plus both independent scatter terms for up to 64 bins. |
+| `fitNfw(result, edges, { ...geometry, lss, intrinsic })` | A conditional least-squares `NfwFit` for 3 to 64 bins. |
+
+Use physical radii and strictly increasing outer edges in Mpc/h. Mass is in 10^14 solar masses/h. The `NfwGeometry` fields are `rhoCritical` in 10^14 h² solar masses/Mpc³ and `sigmaCritical` in 10^14 h solar masses/Mpc².
+
+For independent measurements, pass a `Convergence` object `{ kappa, covariance }` as `result`. Use a `number[]` or `Float64Array` of K measured means in [0, 5] and a square `number[][]` in the same radial order. If the statistical covariance includes nuisance parameters, supply `names` for all rows (up to 71). Begin with `kappa_0` through `kappa_(K-1)` in order and use distinct labels. Only `kappa_ext` may carry the same prefix after this block.
+
+Each matrix must be finite, symmetric and positive semidefinite. Both `lss` (large-scale structure) and `intrinsic` (halo scatter) must have K rows and K columns. Supply explicit zero matrices only when a contribution can be neglected or is already included. Fitting requires a positive definite total.
+
+The result gives `mass_200c` in [1, 100], `concentration_200c` in [0.1, 10], `radius_200c`, fitted `kappa` and total `covariance`. The squared norm of `whitened_residuals` is `chi2`. Diagnostics include nominal `dof` (K minus two), model `evaluations` and `active_bounds` for mass and concentration in that order. Values of -1, 0 and 1 mean lower bound, interior and upper bound respectively.

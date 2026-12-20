@@ -25,7 +25,7 @@ The [reference project](https://github.com/Biglup/twdiw-verify/blob/3f2ef9b1690f
 
 ## Generate the optional PDF
 
-The PDF is a separate manual job. The [report generator](scripts/misra/report.py) reads the scan inventory, diagnostic log and control result. It refuses to produce a clean summary on incomplete or inconsistent evidence. Its second page lists rule numbers and categories for reference. Only the production scan provides evidence of findings.
+The PDF is a separate manual job. The [report generator](scripts/misra/report.py) reads the scan inventory, diagnostic log and control result. It refuses to produce a clean summary on incomplete or inconsistent evidence. The file inventory continues on additional pages as needed. The final page lists rule numbers and categories for reference. Only the production scan provides evidence of findings.
 
 **Historical report warning.** The original PDF for [run 50640229488](https://github.com/Biglup/cluster-mass-inversion/actions/runs/50640229488) contains [fixed examples from the upstream template](https://github.com/Biglup/misra-compliance-github-action/blob/4eddc3a3a4286abed074a8eac20bb797496793bb/pdf/render-suppresions.js#L70-L93). Those examples do not describe this library. Use that run's `misra-c2012` scan artifact for the original results. The local generator omits those examples and makes no individual rule compliance claims.
 

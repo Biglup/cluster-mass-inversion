@@ -13,9 +13,12 @@ const VELOCITIES = 1;
 const FREE_CALIBRATION = 2;
 const EXACT_ANNULI = 4;
 const MAX_BINS = 64;
+const MAX_PROJECTION_BINS = 8192;
+const NFW_DIAGNOSTICS = 8;
 const MAX_VELOCITIES = 32;
 const CALIBRATION_PARAMETERS = 4;
 const DYNAMICAL_PARAMETERS = 3;
+const MAX_PARAMETERS = MAX_BINS + CALIBRATION_PARAMETERS + DYNAMICAL_PARAMETERS;
 const PROJECTION_SCATTER = 0.2;
 const SEEDS = [19321, 53239, 81929, 114283];
 const THINNING = 24;
@@ -71,6 +74,10 @@ interface Core {
   input_buffer(): number;
   distances(z: number, omegaM: number): number;
   calibrate(lens: number, count: number, omegaM: number, reference: number): number;
+  nfw_profile(radius: number, mass: number, concentration: number, rho: number): number;
+  nfw_kappa(bins: number, mass: number, concentration: number, rho: number, sigma: number): number;
+  compose_covariance(parameters: number, bins: number): number;
+  fit_nfw(bins: number, rho: number, sigma: number): number;
   draw_buffer(): number;
   parameter_buffer(): number;
   prepare(length: number): number;
@@ -99,12 +106,55 @@ export interface Estimate {
 /** Posterior summaries for one choice of likelihood channels. */
 export interface Fit {
   density: Estimate[];
+  /** Sample covariance of the convergence draws in disk and annulus order. */
+  covariance?: number[][];
   mass: Estimate[];
   sphere: Estimate[] | null;
   parameters: number;
   maxSplit: number;
   F: Estimate | null;
   predicted: Estimate[];
+}
+
+/** Physical density, enclosed mass and both characteristic radii of a spherical halo. */
+export interface NfwProfile {
+  density: number;
+  enclosed_mass: number;
+  radius_200c: number;
+  scale_radius: number;
+}
+
+/** Critical densities in 1e14 h^2 solar masses per cubic Mpc and 1e14 h solar masses per square Mpc. */
+export interface NfwGeometry {
+  rhoCritical: number;
+  sigmaCritical: number;
+}
+
+/** Reconstructed convergence and statistical covariance, with labels for wider parameter matrices. */
+export interface Convergence {
+  kappa: number[] | Float64Array;
+  covariance: number[][];
+  names?: string[];
+}
+
+/** Independent large-scale structure and intrinsic covariances in convergence squared. */
+export interface CovarianceOptions {
+  lss: number[][];
+  intrinsic: number[][];
+}
+
+/** Conditional spherical fit, total covariance and diagnostics in radial order. */
+export interface NfwFit {
+  mass_200c: number;
+  concentration_200c: number;
+  radius_200c: number;
+  kappa: Float64Array;
+  covariance: number[][];
+  whitened_residuals: Float64Array;
+  chi2: number;
+  dof: number;
+  active_bounds: Pair;
+  evaluations: number;
 }
 
 /** Both distances are in Mpc/h. Critical density is in 1e14 h^2 solar masses per cubic Mpc. */
@@ -203,10 +253,13 @@ function modelFlags(profile: Profile, options: AnnularOptions): number {
 /** Instantiate the C library with independent input and output buffers. */
 async function instantiate(): Promise<Core> {
   const bytes = Uint8Array.from(atob(wasm), (c) => c.charCodeAt(0));
-  const { log, pow, exp, expm1, atan2, hypot, cos } = Math;
+  const { log, log1p, pow, exp, expm1, atan, atanh, atan2, hypot, cos } = Math;
   const instance = await WebAssembly.instantiate(bytes, {
     env: {
       cmi_log: log,
+      cmi_log1p: log1p,
+      cmi_atan: atan,
+      cmi_atanh: atanh,
       cmi_pow: pow,
       cmi_exp: exp,
       cmi_expm1: expm1,
@@ -319,6 +372,28 @@ function activeParameters(summary: Estimate[], input: Prepared, flags: number): 
   return active;
 }
 
+/** Pool the retained chains and center each convergence column on its arithmetic mean. */
+function sampleCovariance(draws: Float64Array, width: number, bins: number): number[][] {
+  const means = new Float64Array(bins);
+  const covariance = Array.from({ length: bins }, () => Array<number>(bins).fill(0));
+  for (let row = 0; row < draws.length; row += width) {
+    for (let i = 0; i < bins; i++) means[i] += draws[row + i] / TOTAL_DRAWS;
+  }
+  for (let row = 0; row < draws.length; row += width) {
+    for (let i = 0; i < bins; i++) {
+      const delta = draws[row + i] - means[i];
+      for (let j = 0; j <= i; j++) covariance[i][j] += delta * (draws[row + j] - means[j]);
+    }
+  }
+  for (let i = 0; i < bins; i++) {
+    for (let j = 0; j <= i; j++) {
+      covariance[i][j] /= TOTAL_DRAWS - 1;
+      covariance[j][i] = covariance[i][j];
+    }
+  }
+  return covariance;
+}
+
 /** Select masses and predicted channels for one likelihood. */
 function run(input: Prepared, flags: number, tick: (done: number) => void): Fit {
   const { width, bins, velocities, parameters } = input;
@@ -330,6 +405,7 @@ function run(input: Prepared, flags: number, tick: (done: number) => void): Fit 
   const channelStart = sphericalStart + velocities;
   return {
     density: summary.slice(0, bins),
+    covariance: sampleCovariance(draws, width, bins),
     mass: summary.slice(parameters, sphericalStart),
     sphere: joint ? summary.slice(sphericalStart, channelStart) : null,
     parameters: active.length,
@@ -337,6 +413,75 @@ function run(input: Prepared, flags: number, tick: (done: number) => void): Fit 
     F: joint ? summary[bins + DYNAMICAL_PARAMETERS - 1] : null,
     predicted: summary.slice(channelStart, joint ? width : width - velocities),
   };
+}
+
+/** Copy a bounded vector without coercing strings, missing values or sparse entries to numbers. */
+function vector(values: number[] | Float64Array, limit: number): number[] {
+  if (
+    (!Array.isArray(values) && !(values instanceof Float64Array)) ||
+    !values.length || values.length > limit
+  ) {
+    throw new RangeError('Invalid vector dimensions');
+  }
+  const copy = Array.from({ length: values.length }, (_, i) => values[i]);
+  if (!copy.every(Number.isFinite)) throw new RangeError('Expected finite numbers');
+  return copy;
+}
+
+/** Append one complete square matrix in row-major order. */
+function appendMatrix(input: number[], matrix: number[][], size: number): void {
+  if (!Array.isArray(matrix) || matrix.length !== size) throw new RangeError('Expected square covariance');
+  for (let i = 0; i < size; i++) {
+    const values = vector(matrix[i], size);
+    if (values.length !== size) throw new RangeError('Incomplete covariance row');
+    input.push(...values);
+  }
+}
+
+/** Require an unambiguous leading convergence block for a named statistical covariance. */
+function checkLabels(names: string[], bins: number, parameters: number): void {
+  if (!Array.isArray(names) || names.length !== parameters || new Set(names).size !== parameters) {
+    throw new RangeError('Expected one distinct label per parameter');
+  }
+  for (const [index, name] of names.entries()) {
+    if (
+      typeof name !== 'string' ||
+      (index < bins && name !== 'kappa_' + index) ||
+      (index >= bins && name.startsWith('kappa_') && name !== 'kappa_ext')
+    ) {
+      throw new RangeError('Check convergence labels and covariance order');
+    }
+  }
+}
+
+/** Combine independent scatter terms with the measured convergence block in the native core. */
+async function prepareConvergence(result: Fit | Convergence, options: CovarianceOptions) {
+  const measured = 'kappa' in result ? result.kappa : result.density.map((bin) => bin.center);
+  const observed = vector(measured, MAX_BINS);
+  const bins = observed.length;
+  const statistical = result.covariance;
+  if (!Array.isArray(statistical) || statistical.length < bins || statistical.length > MAX_PARAMETERS) {
+    throw new RangeError('Expected statistical covariance for every convergence bin');
+  }
+  const parameters = statistical.length;
+  if (observed.some((value) => value < 0 || value > 5)) throw new RangeError('Invalid convergence');
+  if ('names' in result && result.names !== undefined) {
+    checkLabels(result.names, bins, parameters);
+  } else if (parameters !== bins) {
+    throw new RangeError('Expected labels for a wider parameter covariance');
+  }
+  const input: number[] = [];
+  appendMatrix(input, statistical, parameters);
+  appendMatrix(input, options.lss, bins);
+  appendMatrix(input, options.intrinsic, bins);
+  const lib = await instantiate();
+  new Float64Array(lib.memory.buffer, lib.input_buffer(), input.length).set(input);
+  check(lib.compose_covariance(parameters, bins));
+  const total = new Float64Array(lib.memory.buffer, lib.draw_buffer(), bins * bins);
+  const covariance = Array.from({ length: bins }, (_, i) =>
+    Array.from(total.subarray(i * bins, (i + 1) * bins)),
+  );
+  return { lib, observed, covariance };
 }
 
 /* PUBLIC FUNCTIONS **********************************************************/
@@ -414,4 +559,75 @@ export async function fit(
   const flags = modelFlags(profile, options);
   const input = await prepare(profile);
   return { lens: run(input, flags, tick), joint: run(input, flags | VELOCITIES, tick) };
+}
+
+/** Evaluate a spherical halo at a physical radius in Mpc/h with mass in 1e14 solar masses/h. */
+export async function nfwProfile(
+  radius: number,
+  mass: number,
+  concentration: number,
+  { rhoCritical }: Pick<NfwGeometry, 'rhoCritical'>,
+): Promise<NfwProfile> {
+  if (![radius, mass, concentration, rhoCritical].every(Number.isFinite)) {
+    throw new RangeError('Invalid halo parameters');
+  }
+  const lib = await instantiate();
+  check(lib.nfw_profile(radius, mass, concentration, rhoCritical));
+  const [density, enclosed_mass, radius_200c, scale_radius] = new Float64Array(
+    lib.memory.buffer, lib.draw_buffer(), 4,
+  );
+  return { density, enclosed_mass, radius_200c, scale_radius };
+}
+
+/** Return disk and annular mean convergence for increasing physical outer radii in Mpc/h. */
+export async function nfwKappa(
+  edges: number[],
+  mass: number,
+  concentration: number,
+  { rhoCritical, sigmaCritical }: NfwGeometry,
+): Promise<Float64Array> {
+  const input = vector(edges, MAX_PROJECTION_BINS);
+  if (![mass, concentration, rhoCritical, sigmaCritical].every(Number.isFinite)) {
+    throw new RangeError('Invalid halo parameters');
+  }
+  const lib = await instantiate();
+  new Float64Array(lib.memory.buffer, lib.input_buffer(), input.length).set(input);
+  check(lib.nfw_kappa(input.length, mass, concentration, rhoCritical, sigmaCritical));
+  return new Float64Array(lib.memory.buffer, lib.draw_buffer(), input.length).slice();
+}
+
+/** Add both supplied scatter terms to the statistical convergence covariance. */
+export async function composeCovariance(
+  result: Fit | Convergence,
+  options: CovarianceOptions,
+): Promise<number[][]> {
+  return (await prepareConvergence(result, options)).covariance;
+}
+
+/** Fit a bounded spherical halo to at least three bins with fixed positive definite covariance. */
+export async function fitNfw(
+  result: Fit | Convergence,
+  edges: number[],
+  options: NfwGeometry & CovarianceOptions,
+): Promise<NfwFit> {
+  const radii = vector(edges, MAX_BINS);
+  const bins = radii.length;
+  const { rhoCritical, sigmaCritical } = options;
+  if (bins < 3 || ![rhoCritical, sigmaCritical].every(Number.isFinite)) {
+    throw new RangeError('Invalid halo geometry');
+  }
+  const { lib, observed, covariance } = await prepareConvergence(result, options);
+  if (observed.length !== bins) throw new RangeError('Expected one measurement per bin');
+  const input = [...radii, ...observed, ...covariance.flat()];
+  new Float64Array(lib.memory.buffer, lib.input_buffer(), input.length).set(input);
+  check(lib.fit_nfw(bins, rhoCritical, sigmaCritical));
+  const output = new Float64Array(lib.memory.buffer, lib.draw_buffer(), NFW_DIAGNOSTICS + 2 * bins);
+  const [mass_200c, concentration_200c, radius_200c, chi2, dof, evaluations, mass, concentration] = output;
+  return {
+    mass_200c, concentration_200c, radius_200c, chi2, dof, evaluations,
+    active_bounds: [mass, concentration],
+    kappa: output.slice(NFW_DIAGNOSTICS, NFW_DIAGNOSTICS + bins),
+    whitened_residuals: output.slice(NFW_DIAGNOSTICS + bins),
+    covariance,
+  };
 }
