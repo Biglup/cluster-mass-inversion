@@ -77,7 +77,8 @@ def fit_nfw(edges, observed, covariance, *, rho_critical, sigma_critical):
         return solve_triangular(lower, observed - predicted, lower=True)
 
     bounds = np.log([_MASS_BOUNDS, _CONCENTRATION_BOUNDS]).T
-    solution = least_squares(residuals, np.log([10., 4.]), bounds=bounds)
+    solution = least_squares(residuals, np.log([10., 4.]), bounds=bounds,
+                             ftol=1.e-12, xtol=1.e-12, gtol=1.e-12)
     if not solution.success:
         raise ArithmeticError(solution.message)
     mass, concentration = np.exp(solution.x)

@@ -13,6 +13,6 @@ build/consumer/cmi_example
 cmake -S . -B build/san -DTESTING_ENABLED=ON -DSANITIZERS_ENABLED=ON -DCMAKE_BUILD_TYPE=Debug
 cmake --build build/san --parallel 2
 ctest --test-dir build/san --output-on-failure
-for test in test_profile test_boundaries; do
+for test in test_profile test_boundaries test_halo test_fit; do
   valgrind --error-exitcode=1 --leak-check=full --errors-for-leak-kinds=all build/native/lib/tests/"$test"
 done

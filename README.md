@@ -37,6 +37,8 @@ flowchart LR
 
 Python and TypeScript call the same C functions. Input consists of calibrated aperture masses, reduced tangential shear, magnification counts and projected escape amplitudes with independent errors. The current format requires a velocity channel even for the lensing-only comparison. FITS support covers the project's LENSPROF 1 tables. Image reduction, source selection and two-dimensional sky mapping are separate tasks.
 
+A [spherical NFW fit](docs/halo.md) estimates mass and concentration from the reconstructed convergence. Supply the critical densities and two additional covariance matrices for large-scale structure and intrinsic scatter. C, Python and browser WebAssembly use the same bounded C11 solver.
+
 ## Quick start
 
 ### Python
@@ -112,6 +114,7 @@ Include [cmi/cmi.h](lib/include/cmi/cmi.h), use `find_package(cmi CONFIG REQUIRE
 | Header | Responsibility |
 | --- | --- |
 | [cosmology.h](lib/include/cmi/cosmology.h) | Compute distances, critical densities and source efficiency moments |
+| [halo.h](lib/include/cmi/halo.h) | Evaluate spherical and projected NFW profiles, combine covariance terms and fit a halo |
 | [prepare.h](lib/include/cmi/simple/prepare.h) | Validate a compact profile and precompute spherical mass and potential responses in place |
 | [predict.h](lib/include/cmi/simple/predict.h) | Predict all observables for one parameter vector |
 | [sample.h](lib/include/cmi/simple/sample.h) | Produce 1,000 retained rows from one seeded chain |
@@ -123,7 +126,7 @@ Include [cmi/cmi.h](lib/include/cmi/cmi.h), use `find_package(cmi CONFIG REQUIRE
 | --- | --- |
 | [C and CMake](scripts/native.sh) | GCC and Clang, standalone installed consumer, analytical mass and potential checks, ASan, UBSan and Valgrind |
 | [Static analysis](.github/workflows/static-code-analysis.yml) | Header isolation, Doxygen, formatting, Cppcheck and a dedicated [MISRA C:2012 scan](MISRA.md) |
-| [CBMC](proofs/cbmc) | Four bounded contracts covering input guards, layout arithmetic and sampler indices |
+| [CBMC](proofs/cbmc) | Five bounded contracts covering inversion and halo input guards, layout arithmetic and sampler indices |
 | [Fuzzing](fuzz/profile.c) | A bounded smoke test for mutated profile fields and prediction parameters |
 | [Packaging](.github/workflows/release.yml) | Installable Python and npm archives, examples, numerical conformance and SHA-256 checksums |
 
@@ -131,7 +134,7 @@ Include [cmi/cmi.h](lib/include/cmi/cmi.h), use `find_package(cmi CONFIG REQUIRE
 
 - [Physical units, data layout and velocity errors](docs/architecture.md)
 - [Distances and source calibration](docs/cosmology.md) and [annular integration choices](docs/annuli.md)
-- [Python covariance and spherical NFW fits](docs/halo.md)
+- [Spherical NFW profiles, covariance and fits in C, Python and TypeScript](docs/halo.md)
 - [Published A2261 apertures and missing inputs](docs/reference-data.md)
 - [Synthetic data and numerical tolerances](testdata/README.md)
 - [Binding conventions](bindings/README.md) and [release process](docs/releases.md)
