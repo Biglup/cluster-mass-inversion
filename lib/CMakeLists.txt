@@ -16,5 +16,5 @@ install(EXPORT CMITargets NAMESPACE cmi:: FILE cmiConfig.cmake
 if(TESTING_ENABLED)
   add_subdirectory(tests)
 endif()
-install(FILES ../LICENSE ../NOTICE ../LICENSES/BSD-3-Clause.txt
+install(FILES ../LICENSE ../NOTICE
   DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/cmi)

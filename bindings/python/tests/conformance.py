@@ -3,7 +3,23 @@ import json
 from pathlib import Path
 import numpy as np
 from cmi import fit, load, prepare, score
+from cmi._native import ffi, lib
 
+
+def check_abi():
+    """Check the installed entry points and the constants used to size caller buffers."""
+    for function, count in ((lib.cmi_prepare, 4), (lib.cmi_predict, 7), (lib.cmi_sample, 8)):
+        signature = ffi.typeof(function)
+        assert signature.result == ffi.typeof('int')
+        assert len(signature.args) == count
+        assert signature.args[0] == ffi.typeof('double *')
+        assert signature.args[-1] == ffi.typeof('int *' if function == lib.cmi_prepare else 'int')
+    assert ffi.typeof(lib.cmi_sample).args[3] == ffi.typeof('uint32_t')
+    assert (lib.CMI_MAX_INPUT, lib.CMI_MAX_ROW, lib.CMI_KEEP) == (8192, 327, 1000)
+    assert lib.cmi_prepare(ffi.NULL, 0, 0, ffi.NULL) == lib.CMI_INVALID
+
+
+check_abi()
 root = Path(__file__).resolve().parents[3] / 'testdata'
 truth = json.loads((root / 'truth.json').read_text())
 profile = load(root / 'weak.json')

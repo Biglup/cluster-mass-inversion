@@ -9,7 +9,7 @@ if 'orbstack aarch64' not in sp.check_output(
     raise SystemExit('Expected the mac context to point at arm64 OrbStack')
 files = {}
 for pattern in [
-        'CMakeLists.txt', 'VERSION', 'README.md', 'LICENSE', 'NOTICE', 'LICENSES/*.txt',
+        'CMakeLists.txt', 'VERSION', 'README.md', 'LICENSE', 'NOTICE',
         '.clang-format', 'lib/**/*.h', 'lib/**/*.c', 'lib/**/CMakeLists.txt',
         'lib/tests/fixture.py', 'bindings/python/*.py', 'bindings/python/pyproject.toml',
         'bindings/python/MANIFEST.in', 'bindings/python/README.md', 'bindings/python/src/cmi/*.py',

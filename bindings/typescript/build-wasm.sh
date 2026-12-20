@@ -3,7 +3,7 @@ set -eu
 cd "$(dirname "$0")"
 mkdir -p build
 mkdir -p dist
-cp ../../LICENSE ../../NOTICE ../../LICENSES/BSD-3-Clause.txt dist/
+cp ../../LICENSE ../../NOTICE dist/
 clang --target=wasm32 -mbulk-memory -ffreestanding -nostdlib -std=c11 -O3 -ffp-contract=off \
   -Wl,--no-entry -Wl,--allow-undefined -Wl,--export=input_buffer -Wl,--export=draw_buffer \
   -Wl,--export=parameter_buffer -Wl,--export=projected -Wl,--export=prepare -Wl,--export=solve \

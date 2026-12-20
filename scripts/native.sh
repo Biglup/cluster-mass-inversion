@@ -5,6 +5,8 @@ cmake -S . -B build/native -DTESTING_ENABLED=ON -DCMAKE_BUILD_TYPE=Release
 cmake --build build/native --parallel 2
 ctest --test-dir build/native --output-on-failure
 cmake --install build/native --prefix "$PWD/build/install"
+cmp LICENSE build/install/share/licenses/cmi/LICENSE
+cmp NOTICE build/install/share/licenses/cmi/NOTICE
 cmake -S examples -B build/consumer -DCMAKE_PREFIX_PATH="$PWD/build/install"
 cmake --build build/consumer --parallel 2
 build/consumer/cmi_example

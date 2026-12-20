@@ -7,7 +7,7 @@
 <a href="https://github.com/Biglup/cluster-mass-inversion/actions/workflows/static-code-analysis.yml"><img alt="Static code analysis" src="https://github.com/Biglup/cluster-mass-inversion/actions/workflows/static-code-analysis.yml/badge.svg"></a>
 <a href="https://github.com/Biglup/cluster-mass-inversion/actions/workflows/release.yml"><img alt="Binding packages" src="https://github.com/Biglup/cluster-mass-inversion/actions/workflows/release.yml/badge.svg"></a>
 <a href="MISRA.md"><img alt="MISRA C 2012 scope" src="https://img.shields.io/badge/MISRA_C%3A2012-scan-007571"></a>
-<a href="NOTICE"><img alt="Licenses" src="https://img.shields.io/badge/license-Apache_2.0_%2B_BSD_3--Clause-365872"></a>
+<a href="LICENSE"><img alt="Apache License 2.0" src="https://img.shields.io/badge/license-Apache_2.0-365872"></a>
 </p>
 
 [Quick start](#quick-start) · [Bindings](#language-bindings) · [C API](#c-interface) · [Verification](#engineering-and-verification) · [Method](docs/architecture.md)
@@ -135,4 +135,4 @@ Include [cmi/cmi.h](lib/include/cmi/cmi.h), use `find_package(cmi CONFIG REQUIRE
 
 ## License
 
-The [Apache-2.0 license](LICENSE) applies by default. Files marked BSD-3-Clause retain [their license](LICENSES/BSD-3-Clause.txt). Include both notices when distributing compiled packages. See [NOTICE](NOTICE).
+Biglup Labs distributes the C library and both bindings under the [Apache License 2.0](LICENSE). Each package includes the license and [attribution notices](NOTICE).

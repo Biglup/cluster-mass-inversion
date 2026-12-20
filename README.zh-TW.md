@@ -19,7 +19,7 @@ python3 examples/compare.py
 
 輸入資料須先完成校正與徑向分箱。目前只支援各測量誤差互相獨立的情況。即使只比較透鏡訊號，輸入檔仍須包含速度欄位。Python 可讀取 JSON 與本專案定義的 LENSPROF 1 FITS 表格。原始望遠鏡影像須另行處理。
 
-詳見[編譯方式](README.md#native-c)、[物理單位與資料格式](docs/architecture.md)、[測試與有界模型檢查](docs/assurance.md)及 [MISRA 檢查範圍](MISRA.md)。授權條款請參閱 [NOTICE](NOTICE)。
+詳見[編譯方式](README.md#native-c)、[物理單位與資料格式](docs/architecture.md)、[測試與有界模型檢查](docs/assurance.md)及 [MISRA 檢查範圍](MISRA.md)。C 函式庫及 Python 和 TypeScript 套件均採用 [Apache 2.0 授權條款](LICENSE)，相關聲明請參閱 [NOTICE](NOTICE)。
 
 ## 解讀範例結果
 
