@@ -31,7 +31,7 @@ builder.set_source('cmi._native',
                    sources=[
                        os.path.relpath(LIB / 'src' / name, HERE)
                        for name in ['prepare.c', 'model.c', 'sample.c', 'cosmology.c',
-                                    'nfw.c', 'covariance.c']
+                                    'nfw.c', 'covariance.c', 'fit.c']
                    ],
                    libraries=['m'],
                    extra_compile_args=['-std=c11', '-ffp-contract=off'])

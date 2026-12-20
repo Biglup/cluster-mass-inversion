@@ -1,6 +1,6 @@
 /**
  * \file halo.h
- * \brief Spherical halo profiles and convergence covariances.
+ * \brief Spherical halo profiles, convergence covariances and fits.
  *
  * \cond LICENSE
  * SPDX-License-Identifier: Apache-2.0
@@ -22,6 +22,7 @@
 /* INCLUDES *********************************************************************/
 
 #include <cmi/halo/covariance.h>
+#include <cmi/halo/fit.h>
 #include <cmi/halo/profile.h>
 
 #endif // BIGLUP_LABS_LIB_INCLUDE_CMI_HALO_H
