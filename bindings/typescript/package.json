@@ -1,0 +1,18 @@
+{
+  "name": "@biglup/cluster-mass-inversion",
+  "version": "0.1.0-dev.2",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "sh build-wasm.sh && tsc",
+    "test": "node tests/conformance.mjs"
+  },
+  "devDependencies": {
+    "typescript": "^4.5.4"
+  }
+}

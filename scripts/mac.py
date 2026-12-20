@@ -1,0 +1,43 @@
+"""Send only project inputs to the Mac. Never upload .git, local secrets, or build outputs."""
+from pathlib import Path
+import sys, subprocess as sp, hashlib, tarfile, io, secrets
+
+root = Path(__file__).resolve().parents[1]
+docker = ['docker', '--context', 'mac']
+if 'orbstack aarch64' not in sp.check_output(
+    docker + ['info', '--format', '{{.OperatingSystem}} {{.Architecture}}'], text=True).lower():
+    raise SystemExit('Expected the mac context to point at arm64 OrbStack')
+files = {}
+for pattern in [
+        'CMakeLists.txt', 'VERSION', 'README.md', 'LICENSE', 'NOTICE', 'LICENSES/*.txt',
+        '.clang-format', 'lib/**/*.h', 'lib/**/*.c', 'lib/**/CMakeLists.txt',
+        'lib/tests/fixture.py', 'bindings/python/*.py', 'bindings/python/pyproject.toml',
+        'bindings/python/MANIFEST.in', 'bindings/python/README.md', 'bindings/python/src/cmi/*.py',
+        'bindings/python/tests/*.py', 'bindings/typescript/bridge.c',
+        'bindings/typescript/build-wasm.sh', 'bindings/typescript/tsconfig.json',
+        'bindings/typescript/package.json', 'bindings/typescript/src/index.ts',
+        'bindings/typescript/tests/*.mjs', 'scripts/*.sh', 'scripts/*.py', 'proofs/cbmc/*.c',
+        'fuzz/*.c', 'examples/*.py', 'examples/*.c', 'examples/CMakeLists.txt',
+        'testdata/manifest.json', 'testdata/truth.json', 'testdata/weak.json', 'testdata/full.json', 'testdata/weak.fits', 'testdata/full.fits'
+]:
+    for path in root.glob(pattern):
+        if path.is_file() and not path.is_symlink():
+            files[str(path.relative_to(root))] = path.read_bytes()
+files['Dockerfile'] = b'FROM agent-cmi-tools\nCOPY . /source/\n'
+buf = io.BytesIO()
+with tarfile.open(fileobj=buf, mode='w') as tar:
+    for k, v in files.items():
+        item = tarfile.TarInfo(k)
+        item.size = len(v)
+        item.mode = 0o644
+        tar.addfile(item, io.BytesIO(v))
+tag = 'agent-cmi-check-' + hashlib.sha256(buf.getvalue()).hexdigest()[:12]
+sp.run(docker + ['build', '-q', '-t', tag, '-'], input=buf.getvalue(), check=True)
+sp.run(
+    docker + [
+        'run', '--rm', '--name', 'agent-cmi-check-' + secrets.token_hex(4), '--cpus', '4',
+        '--memory', '8g', '--network', 'none', '--read-only', '--user', '65534:65534',
+        '--cap-drop=ALL', '--security-opt=no-new-privileges', '--tmpfs', '/tmp:exec,size=2g', tag,
+        'sh', '-ec', 'cp -r /source /tmp/src && cd /tmp/src && ' +
+        (sys.argv[1] if len(sys.argv) > 1 else 'sh scripts/check.sh')
+    ], check=True)

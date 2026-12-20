@@ -1,0 +1,7 @@
+.git
+build
+*.key
+.env*
+**/node_modules
+**/build
+**/dist
