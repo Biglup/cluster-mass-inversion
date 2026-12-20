@@ -1,119 +1,80 @@
 # Copyright 2026 Biglup Labs
 # SPDX-License-Identifier: Apache-2.0
-"""Convergence covariance and conditional spherical NFW fits."""
+"""Spherical NFW profiles, convergence covariance and conditional fits."""
 
 # INCLUDES ********************************************************************
 
-from math import atan, atanh, log, log1p, pi, sqrt
-
 import numpy as np
-from scipy.linalg import solve_triangular
-from scipy.optimize import least_squares
 
 from . import _core as core
-
-# CONSTANTS *******************************************************************
-
-_MASS_BOUNDS = (1., 100.)
-_CONCENTRATION_BOUNDS = (.1, 10.)
-_VOLUME_DENSITY_BOUNDS = (1.e-3, 10.)
-_SURFACE_DENSITY_BOUNDS = (1.e-3, 1.e8)
-_OVERDENSITY = 200.
-_THIN_ANNULUS = 1.e-5
+from ._native import ffi, lib
 
 # INTERNAL FUNCTIONS **********************************************************
 
 
 def _array(value, name):
-    """Require finite real numbers in the declared units without implicit conversions."""
+    """Return aligned, contiguous doubles in the declared profile units."""
     core.require_unmasked(value)
     data = np.asarray(value)
     if hasattr(value, 'unit') or data.dtype.kind not in 'iuf':
         raise ValueError('Expected real numbers in profile units for ' + name)
-    data = data.astype(float, copy=False)
+    data = np.require(data, dtype=float, requirements=['C', 'A'])
     if not np.isfinite(data).all():
         raise ValueError('Nonfinite ' + name)
     return data
 
 
-def _scalar(value, name, bounds):
-    """Check a physical scalar against the supported range in profile units."""
+def _scalar(value, name):
+    """Require one physical value rather than a vector of length one."""
     data = _array(value, name)
-    if data.ndim != 0 or not bounds[0] <= data <= bounds[1]:
-        raise ValueError('Check units and range of ' + name)
+    if data.ndim != 0:
+        raise ValueError('Expected a scalar for ' + name)
     return float(data)
 
 
-def _geometry(edges, rho_critical, sigma_critical):
-    """Validate physical bin edges, volume density and lensing surface density."""
+def _edges(edges):
+    """Require a nonempty vector of outer radii with a representable bin count."""
     radii = _array(edges, 'edges')
-    if (radii.ndim != 1 or not radii.size or radii[0] < 1.e-12 or radii[-1] >= 20.
-            or np.any(np.diff(radii) <= 0)):
-        raise ValueError('Expected increasing edges in [1e-12, 20) Mpc/h')
-    density = _scalar(rho_critical, 'rho_critical', _VOLUME_DENSITY_BOUNDS)
-    surface = _scalar(sigma_critical, 'sigma_critical', _SURFACE_DENSITY_BOUNDS)
-    return radii, density, surface
+    if radii.ndim != 1 or not 0 < radii.size <= np.iinfo(np.int32).max:
+        raise ValueError('Expected a nonempty vector of radial edges')
+    return radii
 
 
 def _covariance(value, size, name):
-    """Check symmetry and positive semidefiniteness after scaling out marginal units."""
+    """Check both matrix dimensions before borrowing the row-major buffer."""
     matrix = _array(value, name)
-    if matrix.shape != (size, size) or not np.allclose(matrix, matrix.T, rtol=1.e-12, atol=0):
-        raise ValueError('Check shape and symmetry of ' + name)
-    variance = matrix.diagonal()
-    if np.any(variance < 0) or np.any(matrix[variance == 0] != 0):
-        raise ValueError('Invalid marginal variance in ' + name)
-    deviation = np.sqrt(np.where(variance > 0, variance, 1.))
-    with np.errstate(over='ignore'):
-        correlation = matrix / deviation[:, None] / deviation
-    tolerance = 32 * size * np.finfo(float).eps
-    if (np.max(abs(correlation)) > 1 + tolerance
-            or np.linalg.eigvalsh(correlation)[0] < -tolerance):
-        raise ValueError('Expected positive semidefinite ' + name)
-    return matrix + (matrix.T - matrix) * .5
+    if matrix.shape != (size, size):
+        raise ValueError('Check shape of ' + name)
+    return matrix
 
 
-def _projection(x):
-    """Return dimensionless cylindrical mass and local surface density at R/r_s."""
-    offset = (x - 1) * (x + 1)
-    root = sqrt(abs(offset))
-    logarithm = log(2 / x)
-    if x < .5:
-        difference = x * x / (1 + root)
-        mass = (difference * logarithm + log1p(-difference / 2)) / root
-        return mass, (mass + logarithm - 1) / (-offset)
-    if abs(offset) < 1.e-4:
-        surface = 1 / 3 - offset * (1 / 5 - offset * (1 / 7 - offset / 9))
-        return 1 - offset * surface - logarithm, surface
-    factor = (atanh(root) if x < 1 else atan(root)) / root
-    return factor - logarithm, (1 - factor) / offset
-
-
-def _annuli(radii):
-    """Average the NFW surface kernel over a disk and contiguous rings in scale radii."""
-    means = np.empty_like(radii)
-    lower = previous = 0.
-    for i, upper in enumerate(radii):
-        mass, _ = _projection(upper)
-        if upper - lower < _THIN_ANNULUS * upper:
-            means[i] = _projection((upper + lower) / 2)[1]
-        else:
-            means[i] = 2 * (mass - previous) / ((upper - lower) * (upper + lower))
-        lower, previous = upper, mass
-    return means
-
-
-def _radius(mass, density):
-    """Return R200c in physical Mpc/h for the supplied critical density."""
-    return (3 * mass / (4 * pi * _OVERDENSITY * density)) ** (1 / 3)
-
-
-def _predict(mass, concentration, radii, density, surface):
-    """Normalize the untruncated profile by the mass inside the overdensity radius."""
-    scale = _radius(mass, density) / concentration
-    enclosed = log1p(concentration) - concentration / (1 + concentration)
-    normalization = mass / (2 * pi * scale**2 * enclosed * surface)
-    return normalization * _annuli(radii / scale)
+def _measurements(result, lss, intrinsic):
+    """Pair reconstructed convergence with its total covariance in radial order."""
+    if not isinstance(result, dict) or not {'kappa', 'names', 'covariance'} <= result.keys():
+        raise ValueError('Expected a fit result with named covariance')
+    kappa = _array(result['kappa'], 'kappa')
+    if (kappa.ndim != 1 or not 0 < kappa.size <= lib.CMI_NFW_MAX_BINS
+            or np.any((kappa < 0) | (kappa > 5))):
+        raise ValueError('Invalid reconstructed convergence')
+    size = len(kappa)
+    names = result['names']
+    labels = ['kappa_' + str(i) for i in range(size)]
+    if (not isinstance(names, (list, tuple)) or len(names) > lib.CMI_MAX_PARAMETERS
+            or not all(isinstance(n, str) for n in names)
+            or list(names[:size]) != labels or len(set(names)) != len(names)
+            or any(n.startswith('kappa_') and n != 'kappa_ext' for n in names[size:])):
+        raise ValueError('Check convergence labels and covariance order')
+    statistical = _covariance(result['covariance'], len(names), 'statistical covariance')
+    cosmic = _covariance(lss, size, 'large-scale structure covariance')
+    scatter = _covariance(intrinsic, size, 'intrinsic covariance')
+    total = np.empty((size, size))
+    status = lib.cmi_compose_covariance(core._ptr(statistical), len(names), core._ptr(cosmic),
+                                        core._ptr(scatter), size, core._ptr(total), total.size)
+    if status == lib.CMI_NUMERIC:
+        raise ValueError('Nonfinite total covariance')
+    if status != lib.CMI_OK:
+        raise ValueError('Expected symmetric positive semidefinite covariance matrices')
+    return kappa, total
 
 
 # PUBLIC FUNCTIONS ************************************************************
@@ -125,26 +86,23 @@ def compose_covariance(result, *, lss, intrinsic):
     The rows of each additional matrix follow result['kappa'] in disk and annulus
     order. Both inputs are required in dimensionless convergence squared.
     """
-    if not isinstance(result, dict) or not {'kappa', 'names', 'covariance'} <= result.keys():
-        raise ValueError('Expected a fit result with named covariance')
-    kappa = _array(result['kappa'], 'kappa')
-    if kappa.ndim != 1 or not kappa.size or np.any((kappa < 0) | (kappa > 5)):
-        raise ValueError('Invalid reconstructed convergence')
-    size = len(kappa)
-    names = result['names']
-    labels = ['kappa_' + str(i) for i in range(size)]
-    if (not isinstance(names, (list, tuple)) or not all(isinstance(n, str) for n in names)
-            or list(names[:size]) != labels or len(set(names)) != len(names)
-            or any(n.startswith('kappa_') and n != 'kappa_ext' for n in names[size:])):
-        raise ValueError('Check convergence labels and covariance order')
-    statistical = _covariance(result['covariance'], len(names), 'statistical covariance')
-    cosmic = _covariance(lss, size, 'large-scale structure covariance')
-    scatter = _covariance(intrinsic, size, 'intrinsic covariance')
-    with np.errstate(over='ignore'):
-        total = statistical[:size, :size] + cosmic + scatter
-    if not np.isfinite(total).all():
-        raise ValueError('Nonfinite total covariance')
-    return total
+    return _measurements(result, lss, intrinsic)[1]
+
+
+def nfw_profile(radius, mass_200c, concentration_200c, *, rho_critical):
+    """Return spherical density, enclosed mass, overdensity radius and scale radius.
+
+    Radii are in physical Mpc/h, masses in 1e14 Msun/h and volume densities in
+    1e14 h^2 Msun/Mpc^3. Supply a single positive radius.
+    """
+    result = ffi.new('cmi_nfw_profile_t *')
+    status = lib.cmi_nfw_profile(_scalar(radius, 'radius'), _scalar(mass_200c, 'mass_200c'),
+                                 _scalar(concentration_200c, 'concentration_200c'),
+                                 _scalar(rho_critical, 'rho_critical'), result)
+    if status != lib.CMI_OK:
+        raise ValueError('Check radius, halo parameters and critical density')
+    return dict(density=result.density, enclosed_mass=result.enclosed_mass,
+                radius_200c=result.radius_200c, scale_radius=result.scale_radius)
 
 
 def nfw_kappa(edges, mass_200c, concentration_200c, *, rho_critical, sigma_critical):
@@ -153,9 +111,16 @@ def nfw_kappa(edges, mass_200c, concentration_200c, *, rho_critical, sigma_criti
     Supply positive outer edges in physical Mpc/h and M200c in 1e14 Msun/h.
     The critical densities are in 1e14 h^2 Msun/Mpc^3 and 1e14 h Msun/Mpc^2.
     """
-    mass = _scalar(mass_200c, 'mass_200c', _MASS_BOUNDS)
-    concentration = _scalar(concentration_200c, 'concentration_200c', _CONCENTRATION_BOUNDS)
-    return _predict(mass, concentration, *_geometry(edges, rho_critical, sigma_critical))
+    radii = _edges(edges)
+    model = np.empty(radii.size)
+    status = lib.cmi_nfw_kappa(core._ptr(radii), radii.size, _scalar(mass_200c, 'mass_200c'),
+                               _scalar(concentration_200c, 'concentration_200c'),
+                               _scalar(rho_critical, 'rho_critical'),
+                               _scalar(sigma_critical, 'sigma_critical'),
+                               core._ptr(model), model.size)
+    if status != lib.CMI_OK:
+        raise ValueError('Check increasing edges, halo parameters and critical densities')
+    return model
 
 
 def fit_nfw(result, edges, *, rho_critical, sigma_critical, lss, intrinsic):
@@ -164,29 +129,22 @@ def fit_nfw(result, edges, *, rho_critical, sigma_critical, lss, intrinsic):
     Use the units of nfw_kappa and the matrix order of compose_covariance. Return
     the bounded least-squares solution, model, whitened residuals and diagnostics.
     """
-    geometry = _geometry(edges, rho_critical, sigma_critical)
-    covariance = compose_covariance(result, lss=lss, intrinsic=intrinsic)
-    observed = _array(result['kappa'], 'kappa')
-    if observed.size != geometry[0].size or observed.size < 3:
+    radii = _edges(edges)
+    observed, covariance = _measurements(result, lss, intrinsic)
+    size = observed.size
+    if size != radii.size or size < 3:
         raise ValueError('Expected at least three matching radial bins')
-    try:
-        lower = np.linalg.cholesky(covariance)
-    except np.linalg.LinAlgError as error:
-        raise ValueError('Expected positive definite total covariance') from error
-
-    def residuals(parameters):
-        """Whiten the observed minus predicted convergence in radial order."""
-        predicted = _predict(*np.exp(parameters), *geometry)
-        return solve_triangular(lower, observed - predicted, lower=True)
-
-    bounds = np.log([_MASS_BOUNDS, _CONCENTRATION_BOUNDS]).T
-    solution = least_squares(residuals, np.log([10., 4.]), bounds=bounds)
-    if not solution.success:
-        raise ArithmeticError(solution.message)
-    mass, concentration = np.exp(solution.x)
-    return dict(mass_200c=mass, concentration_200c=concentration,
-                radius_200c=_radius(mass, geometry[1]),
-                kappa=_predict(mass, concentration, *geometry),
-                covariance=covariance, whitened_residuals=solution.fun,
-                chi2=2 * solution.cost, dof=observed.size - 2,
-                active_bounds=solution.active_mask, evaluations=solution.nfev)
+    fit = ffi.new('cmi_nfw_fit_t *')
+    status = lib.cmi_fit_nfw(core._ptr(radii), core._ptr(observed), size,
+                             _scalar(rho_critical, 'rho_critical'),
+                             _scalar(sigma_critical, 'sigma_critical'), core._ptr(covariance), fit)
+    if status == lib.CMI_NUMERIC:
+        raise ArithmeticError('NFW fit failed to converge to a finite solution')
+    if status != lib.CMI_OK:
+        raise ValueError('Check edges, critical densities and positive definite total covariance')
+    return dict(mass_200c=fit.mass_200c, concentration_200c=fit.concentration_200c,
+                radius_200c=fit.radius_200c, kappa=np.array(ffi.unpack(fit.kappa, size)),
+                covariance=covariance,
+                whitened_residuals=np.array(ffi.unpack(fit.whitened_residuals, size)),
+                chi2=fit.chi2, dof=fit.dof, active_bounds=np.array(list(fit.active_bounds)),
+                evaluations=fit.evaluations)

@@ -12,7 +12,7 @@ from astropy.cosmology import FlatLambdaCDM
 from scipy.integrate import quad
 
 import halo_reference
-from cmi.halo import compose_covariance, fit_nfw, nfw_kappa
+from cmi.halo import compose_covariance, fit_nfw, nfw_kappa, nfw_profile
 
 # CONSTANTS *******************************************************************
 
@@ -29,12 +29,13 @@ RESIDUAL_TOLERANCE = 2.e-4
 # INTERNAL FUNCTIONS **********************************************************
 
 
+def _shell(x):
+    """Return the spherical mass integrand in units of 4 pi rho_s r_s^3."""
+    return x / (1 + x)**2
+
+
 def _reference(edges):
     """Integrate the 3D density along each sight line and over projected area."""
-    def shell(x):
-        """Return the spherical mass integrand in units of 4 pi rho_s r_s^3."""
-        return x / (1 + x)**2
-
     def sight_line(t, x):
         """Use z = R sinh(t) to resolve the central cusp."""
         return 1 / (1 + x * cosh(t))**2
@@ -44,7 +45,7 @@ def _reference(edges):
         x = sqrt(inner**2 + fraction * (outer**2 - inner**2))
         return 2 * quad(sight_line, 0, 60, args=(x,), epsabs=0, epsrel=2.e-12)[0]
 
-    density = MASS / (4 * pi * SCALE**3 * quad(shell, 0, CONCENTRATION)[0])
+    density = MASS / (4 * pi * SCALE**3 * quad(_shell, 0, CONCENTRATION)[0])
     means = []
     inner = 0.
     for outer in edges / SCALE:
@@ -70,7 +71,8 @@ def _check_covariance():
     total = compose_covariance(result, lss=cosmic, intrinsic=intrinsic)
     np.testing.assert_allclose(total, np.eye(3) * 1.e-6 + 2.e-7 + cosmic + intrinsic)
     np.testing.assert_allclose(result['covariance'], np.eye(5) * 1.e-6 + 2.e-7)
-    for invalid in (np.eye(5), np.ones(3), np.eye(3) * np.nan, np.eye(3, dtype=complex),
+    for invalid in (np.eye(5), np.ones(3), np.eye(3).ravel(), np.ones((3, 1, 3)),
+                    np.eye(3) * np.nan, np.eye(3, dtype=complex),
                     np.ma.masked_equal(np.eye(3), 1),
                     -np.eye(3) * 1.e-16, np.tril(np.ones((3, 3))),
                     [[1, .9, .9], [.9, 1, -.9], [.9, -.9, 1]],
@@ -81,7 +83,8 @@ def _check_covariance():
             compose_covariance(result, lss=cosmic, intrinsic=invalid)
     for invalid in ({}, dict(result, names=result['names'][::-1]),
                     dict(result, names=result['names'] + ['q']), dict(result, kappa=[1, 2]),
-                    dict(result, kappa=[1, 2, np.inf]), dict(result, covariance=np.eye(3)),
+                    dict(result, kappa=[1, 2, np.inf]), dict(result, kappa=[[1, 2, 3]]),
+                    dict(result, covariance=np.eye(3)), dict(result, covariance=np.eye(5).ravel()),
                     dict(result, covariance=np.diag([1., 1., 1., 1., -1.]))):
         with np.testing.assert_raises(ValueError):
             compose_covariance(invalid, lss=cosmic, intrinsic=intrinsic)
@@ -110,6 +113,30 @@ def _check_masked_inputs():
                     lss=matrix, intrinsic=matrix, **GEOMETRY)
         with np.testing.assert_raises_regex(ValueError, 'Masked'):
             nfw_kappa(sequence([.1, missing, .3]), MASS, CONCENTRATION, **GEOMETRY)
+
+
+def _check_profile():
+    """Check the local density and enclosed mass against integrated spherical shells."""
+    parameters = dict(mass_200c=MASS, concentration_200c=CONCENTRATION,
+                      rho_critical=GEOMETRY['rho_critical'])
+    normalization = MASS / quad(_shell, 0, CONCENTRATION)[0]
+    for x in (.01, 1., CONCENTRATION, 2 * CONCENTRATION):
+        result = nfw_profile(radius=x * SCALE, **parameters)
+        density = normalization / (4 * pi * SCALE**3 * x * (1 + x)**2)
+        np.testing.assert_allclose(result['density'], density, rtol=1.e-11)
+        np.testing.assert_allclose(result['enclosed_mass'], normalization * quad(_shell, 0, x)[0],
+                                   rtol=1.e-11)
+        np.testing.assert_allclose(result['radius_200c'], CONCENTRATION * SCALE, rtol=1.e-11)
+        np.testing.assert_allclose(result['scale_radius'], SCALE, rtol=1.e-11)
+    for name in ('radius', 'mass_200c', 'concentration_200c', 'rho_critical'):
+        for invalid in (0, [1.], True, np.inf, np.ma.masked, 1. * u.Mpc, 1.e14):
+            values = dict(parameters, radius=SCALE)
+            values[name] = invalid
+            with np.testing.assert_raises(ValueError):
+                nfw_profile(**values)
+    for radius in (1.e-13, 20.):
+        with np.testing.assert_raises(ValueError):
+            nfw_profile(radius, **parameters)
 
 
 def _check_projection():
@@ -176,6 +203,38 @@ def _check_bounded_fits():
         np.testing.assert_array_equal(fitted['active_bounds'], bounds)
 
 
+def _check_buffers():
+    """Project an unaligned grid and fit strided views at the maximum bin count."""
+    edges = np.frombuffer(bytearray(65 * np.dtype(float).itemsize + 1), dtype=float, offset=1)
+    edges[:] = np.geomspace(.04, 8., len(edges))
+    expected = halo_reference.nfw_kappa(edges, MASS, CONCENTRATION, **GEOMETRY)
+    np.testing.assert_allclose(nfw_kappa(edges, MASS, CONCENTRATION, **GEOMETRY), expected)
+    with np.testing.assert_raises(ValueError):
+        compose_covariance(_result(expected), lss=np.eye(65), intrinsic=np.eye(65))
+    result = _result(np.repeat(expected[:-1], 2)[::2])
+    cosmic = (np.eye(128) * 1.e-7)[::2, ::2]
+    inputs = dict(GEOMETRY, lss=cosmic, intrinsic=np.zeros_like(cosmic))
+    _compare_fit(result, edges[:-1], **inputs)
+    with np.testing.assert_raises(ValueError):
+        fit_nfw(result, edges[:-1, None], **inputs)
+    names = result['names'] + ['extra_' + str(i) for i in range(6)]
+    with np.testing.assert_raises(ValueError):
+        compose_covariance(dict(result, names=names, covariance=np.eye(len(names))),
+                           lss=cosmic, intrinsic=cosmic)
+
+
+def _check_numeric_errors():
+    """Distinguish an overflowing covariance input from a numerical fit failure."""
+    result = _result([5., 5., 5.])
+    huge = np.eye(3) * np.finfo(float).max
+    with np.testing.assert_raises(ValueError):
+        compose_covariance(result, lss=huge, intrinsic=huge)
+    result['covariance'] = np.eye(5) * np.finfo(float).tiny
+    with np.testing.assert_raises(ArithmeticError):
+        fit_nfw(result, [.1, .2, .4], rho_critical=.004, sigma_critical=350.,
+                lss=np.zeros((3, 3)), intrinsic=np.zeros((3, 3)))
+
+
 def _check_fit():
     """Recover known parameters and check the correlated quadratic form with noise."""
     edges = SCALE * np.geomspace(.1, 7, 10)
@@ -216,7 +275,10 @@ def _check_fit():
 if __name__ == '__main__':
     _check_covariance()
     _check_masked_inputs()
+    _check_profile()
     _check_projection()
     _check_projection_limits()
+    _check_buffers()
+    _check_numeric_errors()
     _check_fit()
     _check_bounded_fits()
