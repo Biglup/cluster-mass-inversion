@@ -80,6 +80,7 @@ enum
   MAX_ROW = MAX_PARAMETERS + MAX_BINS + MAX_OBSERVATIONS + MAX_VELOCITIES
 };
 
+_Static_assert((int)MAX_PARAMETERS == (int)CMI_MAX_PARAMETERS, "Check public parameter capacity");
 _Static_assert((int)MAX_ROW == (int)CMI_MAX_ROW, "Check public row size");
 
 /**

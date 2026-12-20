@@ -32,6 +32,11 @@ enum
   CMI_MAX_INPUT = 8192,
 
   /**
+   * \brief Maximum number of convergence, dynamical and calibration parameters.
+   */
+  CMI_MAX_PARAMETERS = 71,
+
+  /**
    * \brief Upper bound for the number of doubles in one prediction or draw.
    */
   CMI_MAX_ROW = 327,

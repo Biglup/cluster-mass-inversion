@@ -33,7 +33,33 @@ Use the calibrated JSON object in `testdata/weak.json` to start. Supply finite, 
 
 | Function | Result |
 | --- | --- |
-| `predict(profile, parameters, velocities)` | A copied Float64Array containing parameters, masses and predictions. Velocities default to enabled. |
-| `fit(profile)` | Both estimates, with per-bin centers, standard deviations, intervals and basic split R-hat. |
+| `predict(profile, parameters, velocities = true, options = {})` | A copied Float64Array containing parameters, masses and predictions. Velocities default to enabled. |
+| `fit(profile, tick?, options?)` | Both estimates, with per-bin centers, standard deviations, intervals and basic split R-hat. |
+| `velocityError(amplitude, error, includesProjection)` | A final standard error in km/s. |
+| `distances(z, omegaM?)` | Comoving and angular diameter distances in Mpc/h and critical volume density. |
+| `calibrate(lens, redshifts, weights, omegaM?, reference?)` | Source efficiency moments and critical surface density. |
 
-Python provides additional rank diagnostics and effective sample sizes. The solver compares radial estimates and does not reconstruct images. See the [method paper](https://arxiv.org/abs/2505.04694).
+## Choose an annular convention
+
+The default estimator uses discrete ring weights and averages the edge integrals. Exact integration uses the continuous ring areas and integrates up to the area-weighted center. The dynamics use continuous areas in both cases. Keep the same option when predicting and fitting.
+
+```ts
+import { fit, predict, velocityError, type Profile } from '@biglup/cluster-mass-inversion';
+
+export async function exact(profile: Profile, parameters: number[]) {
+  const options = { exactAnnuli: true };
+  const row = await predict(profile, parameters, true, options);
+  const result = await fit(profile, (done) => console.log(done), options);
+  return { row, result };
+}
+
+console.log(velocityError(600, 50, false), velocityError(600, 130, true));
+```
+
+The optional second argument of `fit` reports completed chains from 1 to 4 for lensing, then 5 to 8 for the joint fit. Use `fit(profile, undefined, options)` to skip the callback. Each `split` compares eight half-chains of 500 untransformed draws. `maxSplit` uses only active parameters. Python additionally computes rank-normalized and folded R-hat and bulk effective sample sizes.
+
+## Prepare errors and geometry
+
+The example gives 130 km/s in both calls. Pass `false` for a raw positive standard error to add 20% of the nonnegative amplitude in quadrature. Pass `true` if the supplied error already includes projection scatter. Verify which applies before storing the returned error in the amplitude pair. The solver uses the supplied errors unchanged.
+
+The [geometry functions](https://github.com/Biglup/cluster-mass-inversion/blob/main/docs/cosmology.md) use a flat matter and cosmological constant model. The defaults are Ωm = 0.3089 and reference redshift 20000. Supply population weights for each bin and independently estimated calibration intervals. See the [method paper](https://arxiv.org/abs/2505.04694).

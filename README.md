@@ -111,6 +111,7 @@ Include [cmi/cmi.h](lib/include/cmi/cmi.h), use `find_package(cmi CONFIG REQUIRE
 
 | Header | Responsibility |
 | --- | --- |
+| [cosmology.h](lib/include/cmi/cosmology.h) | Compute distances, critical densities and source efficiency moments |
 | [prepare.h](lib/include/cmi/simple/prepare.h) | Validate a compact profile and precompute spherical mass and potential responses in place |
 | [predict.h](lib/include/cmi/simple/predict.h) | Predict all observables for one parameter vector |
 | [sample.h](lib/include/cmi/simple/sample.h) | Produce 1,000 retained rows from one seeded chain |
@@ -128,7 +129,10 @@ Include [cmi/cmi.h](lib/include/cmi/cmi.h), use `find_package(cmi CONFIG REQUIRE
 
 ## Documentation
 
-- [Physical units, data layout and assumptions](docs/architecture.md)
+- [Physical units, data layout and velocity errors](docs/architecture.md)
+- [Distances and source calibration](docs/cosmology.md) and [annular integration choices](docs/annuli.md)
+- [Python covariance and spherical NFW fits](docs/halo.md)
+- [Published A2261 apertures and missing inputs](docs/reference-data.md)
 - [Synthetic data and numerical tolerances](testdata/README.md)
 - [Binding conventions](bindings/README.md) and [release process](docs/releases.md)
 - [Verification commands and limits](docs/assurance.md)

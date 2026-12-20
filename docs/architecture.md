@@ -14,9 +14,22 @@ The native C library owns quadrature, mass and potential responses, forward pred
 
 ## Profile
 
-Use [weak.json](../testdata/weak.json) or [full.json](../testdata/full.json). Provide kind (synthetic or observed), source, physical edges in Mpc/h, velocity_radii strictly inside (2,20) Mpc/h, sigma (critical density in 10^14 h solar masses/Mpc²), fg (dimensionless shear efficiency ratio ≥ 1) and calibration limits for shear efficiency, magnification efficiency, unlensed count normalization and count slope. With fixed=true use their midpoints.
+Use [weak.json](../testdata/weak.json) or [full.json](../testdata/full.json). Provide kind (synthetic or observed), source, physical edges in Mpc/h, velocity_radii strictly inside (2,20) Mpc/h, sigma (critical surface density in 10^14 h solar masses/Mpc²), fg (dimensionless shear efficiency ratio ≥ 1) and calibration limits for shear efficiency, magnification efficiency, unlensed count normalization and count slope. Both bindings sample the four calibrations by default during fitting. With `fixed=true`, fits hold them at their interval midpoints. Prediction always uses the four values supplied in the parameter vector, even with `fixed=true`. Each value must lie within its interval.
 
 Aperture, shear, counts and amplitude are arrays of value and positive standard error. They represent cumulative projected mass in 10^14 solar masses/h, dimensionless reduced tangential shear, surface counts per square arcminute and projected velocity amplitude in km/s. The likelihood assumes independent errors. Include projection scatter exactly once. The input format does not support correlated measurement errors.
+
+The [distance and source calibration functions](cosmology.md) compute critical densities and efficiency moments from redshifts and population weights. The caller supplies the source selection, uncertainties in calibration, aperture reconstructions, count slope and velocity envelope. No image extraction, simulation observer or velocity anisotropy estimator is supplied.
+
+### Velocity uncertainty
+
+[Section IV.4](https://arxiv.org/html/2505.04694v2#S4.SS4) includes 20% projection scatter in quadrature. To prepare individual pairs, the bindings take the measured amplitude A as the scale of that term. For a raw error s, the final error is $\sqrt{s^2+(0.20 A)^2}$. A = 600 and s = 50 give 130 km/s. Both inputs must be finite in km/s, with A nonnegative and s positive.
+
+| Data source | Python | TypeScript |
+| --- | --- | --- |
+| Raw measurement errors | `velocity_error(600, 50, includes_projection=False)` | `velocityError(600, 50, false)` |
+| Projection already included | `velocity_error(600, 130, includes_projection=True)` | `velocityError(600, 130, true)` |
+
+There is no scatter flag in a stored profile. Check the provenance of the uncertainties before converting them. Fit and prediction always accept the final errors as supplied. Leave the synthetic regression profiles unchanged.
 
 ## Simple C interface
 
@@ -29,8 +42,23 @@ S aperture points precede W+1 weak bin edges, K = S+W+1. W must be positive. V i
 
 Pass this compact length and the actual capacity to cmi_prepare. On success it replaces the final radii with two row-major V × (K+101) matrices and reports the expanded length. Retain the original profile to label outputs. Supply the expanded length for all further calls. Failure invalidates the output. Validate caller-provided buffer lengths before crossing the ABI.
 
-The parameter vector comprises K convergence values, exterior normalization, power-law slope, velocity depletion factor, then the four calibrations. A row contains these K+7 values, K projected masses, V spherical masses and D predicted measurements. With velocities off, ignore unused exterior coordinates, spherical masses and velocity predictions. Each cmi_sample call emits 1000 rows. Four streams use the seeds in the [manifest](../testdata/manifest.json), 7200 warmup sweeps and thinning 24. The ordinary flags are 0 or 1 with fixed calibration and 2 or 3 otherwise. Odd flags include velocity data. Other flags are diagnostic controls.
+The parameter vector comprises K convergence values, exterior normalization, power-law slope, velocity depletion factor, then the four calibrations. Allocate up to `CMI_MAX_PARAMETERS` doubles for this vector. A row contains these K+7 values, K projected masses, V spherical masses and D predicted measurements. With velocities off, ignore unused exterior coordinates, spherical masses and velocity predictions. Each cmi_sample call emits 1000 rows. Four streams use the seeds in the [manifest](../testdata/manifest.json), 7200 warmup sweeps and thinning 24.
+
+### Model options
+
+Combine `CMI_VELOCITIES`, `CMI_FREE_CALIBRATION` and `CMI_EXACT_ANNULI` with bitwise OR as needed. With no flags set, the model uses lensing only and the discrete estimator. Without `CMI_FREE_CALIBRATION`, `cmi_sample` holds the calibrations at their interval midpoints. The flag has no effect on `cmi_predict`. Python enables velocities by default and TypeScript fits both likelihoods.
+
+| Operation | Python | TypeScript |
+| --- | --- | --- |
+| Predict with continuous ring areas | `predict(profile, parameters, exact_annuli=True)` | `predict(profile, parameters, true, { exactAnnuli: true })` |
+| Fit with continuous ring areas | `fit(profile, exact_annuli=True)` | `fit(profile, undefined, { exactAnnuli: true })` |
+
+[Annular integration](annuli.md) changes both the lensing mass at the edges and the mean convergence within each ring. The default follows the discrete Appendix A estimator. The alternative integrates a piecewise constant density. Dynamics use the continuous cylinder in either mode. The default lensing boundary can therefore differ from the dynamical one. A change of lensing likelihood can change the fitted dynamical parameters even when the response matrices stay fixed.
 
 ## Scientific assumptions
 
-[Sections IV–V and Appendix A](https://arxiv.org/html/2505.04694v2#S4) motivate the method. The implementation truncates dynamics integrals at 20 Mpc/h, integrates a 101-point slope response with 40-point Gauss–Legendre quadrature and interpolates between slopes. Lens predictions follow the discrete annular estimator. Dynamics use continuous annular areas. The spherical mass and depth positivity checks at velocity radii are local choices affecting the effective prior. The statistical covariance of fitted parameters omits the extra noise terms in the paper's later NFW fit.
+[Sections IV and V and Appendix A](https://arxiv.org/html/2505.04694v2#S4) motivate the method. The implementation truncates the Abel and potential integrals at 20 Mpc/h, uses 40-point Gauss-Legendre quadrature and interpolates between 101 slope nodes spaced by 0.02. The open slope interval, subcritical lensing checks and positive spherical mass and potential depth at velocity radii restrict posterior support. These choices and the numerical sampling schedule can affect comparisons with published estimates.
+
+The Python covariance is the statistical sample covariance of the active parameters. In the optional [spherical NFW analysis](halo.md), `cmi.halo.compose_covariance(result, lss=lss, intrinsic=intrinsic)` adds two supplied convergence covariances to its convergence block. `fit_nfw(result, edges, rho_critical=rho_critical, sigma_critical=profile["sigma"], lss=lss, intrinsic=intrinsic)` uses that fixed sum. This conditional fit cannot recover the authors' marginalized posterior. The large-scale structure and intrinsic terms require external estimates and are separate from the measurement errors used in the inversion.
+
+The [A2261 comparison](reference-data.md) uses four published apertures. Full comparisons still require the original calibrated observables, errors, source information and covariance terms for A2261 and the projected TNG300-1 data and truth vectors. A fixed author-supplied parameter vector with masses, potential, amplitudes and likelihoods would help settle the outer boundary convention.

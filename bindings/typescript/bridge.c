@@ -25,8 +25,8 @@
 
 static double input[CMI_MAX_INPUT];
 static double output[CMI_KEEP * CMI_MAX_ROW];
-static double parameters[71];
-static int length;
+static double parameters[CMI_MAX_PARAMETERS];
+static int expanded_length;
 
 /* PUBLIC FUNCTIONS *************************************************************/
 
@@ -49,19 +49,19 @@ parameter_buffer(void)
 }
 
 int
-prepare(int n)
+prepare(int input_length)
 {
-  length = 0;
-  return cmi_prepare(input, n, CMI_MAX_INPUT, &length);
+  expanded_length = 0;
+  return cmi_prepare(input, input_length, CMI_MAX_INPUT, &expanded_length);
 }
 
 int
-projected(int n, int flags)
+projected(int parameter_count, int flags)
 {
   int status = CMI_INVALID;
-  if ((n >= 0) && (n <= 71))
+  if ((parameter_count >= 0) && (parameter_count <= CMI_MAX_PARAMETERS))
   {
-    status = cmi_predict(input, length, parameters, n, flags, output, CMI_MAX_ROW);
+    status = cmi_predict(input, expanded_length, parameters, parameter_count, flags, output, CMI_MAX_ROW);
   }
   return status;
 }
@@ -69,7 +69,7 @@ projected(int n, int flags)
 int
 solve(int flags, uint32_t seed, int stream, int thin)
 {
-  return cmi_sample(input, length, flags, seed, stream, thin, output, CMI_KEEP * CMI_MAX_ROW);
+  return cmi_sample(input, expanded_length, flags, seed, stream, thin, output, CMI_KEEP * CMI_MAX_ROW);
 }
 
 int

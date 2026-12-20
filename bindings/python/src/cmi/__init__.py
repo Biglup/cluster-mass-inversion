@@ -5,6 +5,7 @@
 # INCLUDES ********************************************************************
 
 import json
+from math import hypot, isfinite
 from pathlib import Path
 
 import numpy as np
@@ -28,6 +29,7 @@ _FITS_UNITS = {
 }
 _FITS_CALIBRATION = ('WG', 'WM', 'N0', 'ALPHA')
 _THINNING = 24
+_PROJECTION_SCATTER = .20
 
 # INTERNAL FUNCTIONS **********************************************************
 
@@ -119,11 +121,15 @@ def _calibration(intervals):
     return bounds
 
 
-def _flags(profile, velocities):
-    """Select the native likelihood channels and calibration mode."""
+def _flags(profile, velocities, exact_annuli):
+    """Select likelihood channels, annular convention and calibration mode."""
+    if not isinstance(exact_annuli, bool):
+        raise ValueError('Specify exact_annuli as a boolean')
     flags = lib.CMI_VELOCITIES if velocities else 0
     if not profile.get('fixed', False):
         flags |= lib.CMI_FREE_CALIBRATION
+    if exact_annuli:
+        flags |= lib.CMI_EXACT_ANNULI
     return flags
 
 
@@ -188,13 +194,30 @@ def prepare(d):
                      observations, errors, profile['fg'], profile['sigma'])
 
 
-def fit(profile, *, velocities=True, keep_draws=False):
-    """Fit one profile. See README for units, defaults, checks and limitations."""
+def velocity_error(amplitude, error, *, includes_projection):
+    """Return one velocity standard error in km/s, adding 20% of the amplitude if absent."""
+    core.require_unmasked((amplitude, error))
+    if not isinstance(includes_projection, bool):
+        raise ValueError('Specify includes_projection as a boolean')
+    for value in (amplitude, error):
+        if hasattr(value, 'unit') or np.ndim(value) or np.asarray(value).dtype.kind not in 'iuf':
+            raise ValueError('Expected scalar velocities in km/s')
+    amplitude, error = float(amplitude), float(error)
+    if not isfinite(amplitude) or amplitude < 0 or not isfinite(error) or error <= 0:
+        raise ValueError('Check velocity amplitude and standard error')
+    total = error if includes_projection else hypot(error, _PROJECTION_SCATTER * amplitude)
+    if not isfinite(total):
+        raise ValueError('Nonfinite velocity uncertainty')
+    return total
+
+
+def fit(profile, *, velocities=True, keep_draws=False, exact_annuli=False):
+    """Fit a profile with final errors and optional exact annular lensing integrals."""
     if not isinstance(profile, dict):
         profile = load(profile)
     packed = prepare(profile)
     bins, _, velocity_count = core.dimensions(packed)
-    flags = _flags(profile, velocities)
+    flags = _flags(profile, velocities, exact_annuli)
     chains = core.run(packed, flags, _THINNING)
     return _fit_result(chains, bins, velocity_count, flags, keep_draws)
 
@@ -211,9 +234,9 @@ def score(fit_result, truth):
     return float(np.abs(estimate - reference).sum() / total), float(fit_result['sigma'].sum() / total)
 
 
-def predict(profile, parameters, *, velocities=True):
-    """Return one forward-model row in the order specified in docs/architecture.md."""
+def predict(profile, parameters, *, velocities=True, exact_annuli=False):
+    """Return one forward row using discrete lensing by default and continuous dynamics."""
     if not isinstance(profile, dict):
         profile = load(profile)
-    flags = _flags(profile, velocities)
+    flags = _flags(profile, velocities, exact_annuli)
     return core.predict(prepare(profile), parameters, flags)

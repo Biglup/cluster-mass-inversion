@@ -42,13 +42,13 @@ double* draw_buffer(void);
  */
 double* parameter_buffer(void);
 /**
- * \brief Expand n initialized doubles and remember the resulting length.
+ * \brief Expand the compact profile and retain its length in doubles.
  */
-int prepare(int n);
+int prepare(int input_length);
 /**
- * \brief Predict one row for n parameters and the requested model flags.
+ * \brief Predict one row for the supplied parameter count and model flags.
  */
-int projected(int n, int flags);
+int projected(int parameter_count, int flags);
 /**
  * \brief Fill the output workspace with a single seeded chain.
  */
