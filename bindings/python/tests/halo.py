@@ -11,6 +11,7 @@ from astropy import units as u
 from astropy.cosmology import FlatLambdaCDM
 from scipy.integrate import quad
 
+import halo_reference
 from cmi.halo import compose_covariance, fit_nfw, nfw_kappa
 
 # CONSTANTS *******************************************************************
@@ -22,6 +23,8 @@ CONCENTRATION = 3.5
 RADIUS = (3 * MASS * 1.e14 * u.Msun / COSMOLOGY.h / (800 * pi * DENSITY)) ** (1 / 3)
 SCALE = RADIUS.to_value(u.Mpc) * COSMOLOGY.h / CONCENTRATION
 GEOMETRY = dict(rho_critical=DENSITY.value / (1.e14 * COSMOLOGY.h**2), sigma_critical=35.)
+FIT_TOLERANCE = 2.e-5
+RESIDUAL_TOLERANCE = 2.e-4
 
 # INTERNAL FUNCTIONS **********************************************************
 
@@ -128,6 +131,51 @@ def _check_projection():
                 nfw_kappa(edges, **parameters)
 
 
+def _check_projection_limits():
+    """Cover the physical endpoints and transitions in the projected mass and ring width."""
+    edges = SCALE * np.array([.49999, .5, .50001, .99994, .99996, 1., 1.00004, 1.00006,
+                              2., 2.000019, 2.00004])
+    edges = np.r_[1.e-12, edges, np.nextafter(20., 0.)]
+    for mass, concentration, density, surface in ((MASS, CONCENTRATION, GEOMETRY['rho_critical'], 35.),
+                                                  (1., .1, .001, 1.e8), (100., 10., 10., .001)):
+        geometry = dict(rho_critical=density, sigma_critical=surface)
+        expected = halo_reference.nfw_kappa(edges, mass, concentration, **geometry)
+        actual = nfw_kappa(edges, mass, concentration, **geometry)
+        np.testing.assert_allclose(actual, expected, rtol=1.e-9)
+
+
+def _compare_fit(result, edges, *, rho_critical, sigma_critical, lss, intrinsic):
+    """Compare the correlated minimum and signed residuals in units of measurement error."""
+    size = len(edges)
+    covariance = result['covariance'][:size, :size] + lss + intrinsic
+    geometry = dict(rho_critical=rho_critical, sigma_critical=sigma_critical)
+    expected = halo_reference.fit_nfw(edges, result['kappa'], covariance, **geometry)
+    actual = fit_nfw(result, edges, lss=lss, intrinsic=intrinsic, **geometry)
+    for key in ('mass_200c', 'concentration_200c', 'radius_200c', 'kappa'):
+        np.testing.assert_allclose(actual[key], expected[key], rtol=FIT_TOLERANCE, err_msg=key)
+    np.testing.assert_allclose(actual['covariance'], covariance, rtol=1.e-12)
+    np.testing.assert_allclose(actual['chi2'], expected['chi2'], rtol=2.e-8, atol=1.e-12)
+    np.testing.assert_allclose(actual['whitened_residuals'], expected['whitened_residuals'],
+                               atol=RESIDUAL_TOLERANCE, rtol=RESIDUAL_TOLERANCE)
+    np.testing.assert_array_equal(actual['active_bounds'], expected['active_bounds'])
+    assert actual['dof'] == expected['dof']
+    assert actual['evaluations'] > 0
+    return actual
+
+
+def _check_bounded_fits():
+    """Project halos beyond each allowed limit to force one active bound at a time."""
+    edges = np.geomspace(.03, 12., 15)
+    geometry = dict(rho_critical=.004, sigma_critical=90.)
+    cosmic = np.full((len(edges), len(edges)), 3.e-7)
+    for mass, concentration, bounds in ((.8, 4., [-1, 0]), (120., 4., [1, 0]),
+                                        (15., .07, [0, -1]), (15., 12., [0, 1])):
+        observed = halo_reference.nfw_kappa(edges, mass, concentration, **geometry)
+        intrinsic = np.diag((.02 * observed)**2)
+        fitted = _compare_fit(_result(observed), edges, lss=cosmic, intrinsic=intrinsic, **geometry)
+        np.testing.assert_array_equal(fitted['active_bounds'], bounds)
+
+
 def _check_fit():
     """Recover known parameters and check the correlated quadratic form with noise."""
     edges = SCALE * np.geomspace(.1, 7, 10)
@@ -137,14 +185,14 @@ def _check_fit():
     cosmic = 5.e-7 * np.ones((size, size))
     intrinsic = np.diag((.01 * truth)**2)
     inputs = dict(GEOMETRY, lss=cosmic, intrinsic=intrinsic)
-    recovered = fit_nfw(result, edges, **inputs)
+    recovered = _compare_fit(result, edges, **inputs)
     actual = [recovered['mass_200c'], recovered['concentration_200c'], recovered['radius_200c']]
     np.testing.assert_allclose(actual, [MASS, CONCENTRATION, SCALE * CONCENTRATION], rtol=1.e-7)
     assert recovered['chi2'] < 1.e-12
     assert recovered['dof'] == size - 2
     covariance = result['covariance'][:size, :size] + cosmic + intrinsic
     noise = np.linalg.cholesky(covariance) @ np.random.default_rng(2261).normal(size=size)
-    noisy = fit_nfw(dict(result, kappa=truth + noise), edges, **inputs)
+    noisy = _compare_fit(dict(result, kappa=truth + noise), edges, **inputs)
     difference = truth + noise - noisy['kappa']
     chi2 = difference @ np.linalg.solve(covariance, difference)
     np.testing.assert_allclose(noisy['chi2'], chi2)
@@ -169,4 +217,6 @@ if __name__ == '__main__':
     _check_covariance()
     _check_masked_inputs()
     _check_projection()
+    _check_projection_limits()
     _check_fit()
+    _check_bounded_fits()
