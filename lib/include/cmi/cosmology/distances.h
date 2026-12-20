@@ -1,5 +1,6 @@
 /**
  * \file distances.h
+ * \author Angel Castillo <angel.castillob@protonmail.com>
  * \brief Distances and critical volume density in a flat matter and Lambda universe.
  *
  * \cond LICENSE

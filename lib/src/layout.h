@@ -1,5 +1,6 @@
 /**
  * \file layout.h
+ * \author Angel Castillo <angel.castillob@protonmail.com>
  * \brief Checked profile and output dimensions.
  *
  * \cond LICENSE
@@ -69,18 +70,21 @@ cmi_weak_bins(int bins, int apertures)
 static inline bool
 cmi_layout(int bins, int apertures, int velocities, cmi_layout_t* layout)
 {
-  const bool valid_bins = (bins >= MIN_BINS) && (bins <= MAX_BINS);
+  const bool valid_bins       = (bins >= MIN_BINS) && (bins <= MAX_BINS);
   const bool valid_velocities = (velocities >= 1) && (velocities <= MAX_VELOCITIES);
-  const bool valid = valid_bins && valid_velocities && (apertures >= 0) && (apertures <= (bins - MIN_BINS));
+  const bool valid            = valid_bins && valid_velocities && (apertures >= 0) && (apertures <= (bins - MIN_BINS));
+
   if (valid)
   {
-    const int intervals = BOUNDS_PER_INTERVAL * (int)CALIBRATION_COUNT;
+    const int intervals  = BOUNDS_PER_INTERVAL * (int)CALIBRATION_COUNT;
     const int parameters = bins + EXTRA_PARAMETERS;
-    layout->data = apertures + (WEAK_CHANNELS * cmi_weak_bins(bins, apertures)) + velocities;
+
+    layout->data   = apertures + (WEAK_CHANNELS * cmi_weak_bins(bins, apertures)) + velocities;
     layout->offset = HEADER_SIZE + bins + intervals + layout->data + layout->data;
-    layout->size = layout->offset + (RESPONSE_MATRICES * velocities * (bins + SLOPE_NODES));
-    layout->width = parameters + bins + velocities + layout->data;
+    layout->size   = layout->offset + (RESPONSE_MATRICES * velocities * (bins + SLOPE_NODES));
+    layout->width  = parameters + bins + velocities + layout->data;
   }
+
   return valid;
 }
 

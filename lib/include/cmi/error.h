@@ -1,5 +1,6 @@
 /**
  * \file error.h
+ * \author Angel Castillo <angel.castillob@protonmail.com>
  * \brief Status values returned by every public C function.
  *
  * \cond LICENSE

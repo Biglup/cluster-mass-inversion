@@ -1,5 +1,6 @@
 /**
  * \file predict.h
+ * \author Angel Castillo <angel.castillob@protonmail.com>
  * \brief Compute one forward prediction for a prepared profile.
  *
  * \cond LICENSE

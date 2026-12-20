@@ -1,5 +1,6 @@
 /**
  * \file model.h
+ * \author Angel Castillo <angel.castillob@protonmail.com>
  * \brief Borrowed view of a prepared profile and its forward model.
  *
  * \cond LICENSE

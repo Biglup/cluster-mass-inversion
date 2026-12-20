@@ -1,5 +1,6 @@
 /**
  * \file cmi.h
+ * \author Angel Castillo <angel.castillob@protonmail.com>
  * \brief Public interface to radial cluster mass inversion.
  *
  * \cond LICENSE
@@ -22,6 +23,7 @@
 /* INCLUDES *********************************************************************/
 
 #include <cmi/cosmology.h>
+#include <cmi/halo.h>
 #include <cmi/simple/simple.h>
 
 #endif // BIGLUP_LABS_LIB_INCLUDE_CMI_CMI_H

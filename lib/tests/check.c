@@ -1,5 +1,6 @@
 /**
  * \file check.c
+ * \author Angel Castillo <angel.castillob@protonmail.com>
  * \brief Reference profile predictions and sampler input checks.
  *
  * \cond LICENSE
@@ -41,28 +42,36 @@ static double draws[CMI_MAX_ROW * CMI_KEEP];
 int
 main(void)
 {
-  int length = 0;
-  const int n = sizeof(compact) / sizeof(double);
-  const int count = sizeof(parameters) / sizeof(double);
-  const int width = sizeof(expected) / sizeof(double);
+  int       length = 0;
+  const int n      = sizeof(compact) / sizeof(double);
+  const int count  = sizeof(parameters) / sizeof(double);
+  const int width  = sizeof(expected) / sizeof(double);
+
   memcpy(input, compact, sizeof(compact));
   CHECK(cmi_prepare(NULL, n, CMI_MAX_INPUT, &length) == CMI_INVALID);
   CHECK(cmi_prepare(input, n, n, &length) == CMI_CAPACITY);
+
   input[n - 1] = input[n - 2];
   CHECK(cmi_prepare(input, n, CMI_MAX_INPUT, &length) == CMI_INVALID);
+
   input[n - 1] = NAN;
   CHECK(cmi_prepare(input, n, CMI_MAX_INPUT, &length) == CMI_INVALID);
+
   memcpy(input, compact, sizeof(compact));
   CHECK(cmi_prepare(input, n, CMI_MAX_INPUT, &length) == CMI_OK);
+
   CHECK(cmi_predict(input, length, parameters, count, 1, draws, width - 1) == CMI_CAPACITY);
   CHECK(cmi_predict(input, length, parameters, count, 1, draws, width) == CMI_OK);
+
   for (int i = 0; i < width; i++)
   {
     CHECK(fabs(draws[i] - expected[i]) <= 1e-9 * (1 + fabs(expected[i])));
   }
+
   CHECK(cmi_sample(input, length, 1, 0, 0, 24, draws, width * CMI_KEEP) == CMI_INVALID);
   CHECK(cmi_sample(input, length, 1, 19321, 0, 24, draws, width * CMI_KEEP - 1) == CMI_CAPACITY);
   CHECK(cmi_sample(input, length, 1, 19321, 0, 24, draws, width * CMI_KEEP) == CMI_OK);
   CHECK(isfinite(draws[0]) && draws[0] > 0 && draws[0] < 5);
+
   return 0;
 }

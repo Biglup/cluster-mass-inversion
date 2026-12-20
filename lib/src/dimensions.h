@@ -1,5 +1,6 @@
 /**
  * \file dimensions.h
+ * \author Angel Castillo <angel.castillob@protonmail.com>
  * \brief Compile-time dimensions of the inversion workspace.
  *
  * \cond LICENSE
@@ -67,17 +68,17 @@ enum
  */
 enum
 {
-  MIN_BINS = 2,
-  MAX_BINS = 64,
-  MAX_VELOCITIES = 32,
+  MIN_BINS            = 2,
+  MAX_BINS            = 64,
+  MAX_VELOCITIES      = 32,
   BOUNDS_PER_INTERVAL = 2,
-  WEAK_CHANNELS = 2,
-  RESPONSE_MATRICES = 2,
-  SLOPE_INTERVALS = 100,
-  SLOPE_NODES = SLOPE_INTERVALS + 1,
-  MAX_OBSERVATIONS = (WEAK_CHANNELS * MAX_BINS) + MAX_VELOCITIES,
-  MAX_PARAMETERS = MAX_BINS + (int)EXTRA_PARAMETERS,
-  MAX_ROW = MAX_PARAMETERS + MAX_BINS + MAX_OBSERVATIONS + MAX_VELOCITIES
+  WEAK_CHANNELS       = 2,
+  RESPONSE_MATRICES   = 2,
+  SLOPE_INTERVALS     = 100,
+  SLOPE_NODES         = SLOPE_INTERVALS + 1,
+  MAX_OBSERVATIONS    = (WEAK_CHANNELS * MAX_BINS) + MAX_VELOCITIES,
+  MAX_PARAMETERS      = MAX_BINS + (int)EXTRA_PARAMETERS,
+  MAX_ROW             = MAX_PARAMETERS + MAX_BINS + MAX_OBSERVATIONS + MAX_VELOCITIES
 };
 
 _Static_assert((int)MAX_PARAMETERS == (int)CMI_MAX_PARAMETERS, "Check public parameter capacity");

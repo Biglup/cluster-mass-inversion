@@ -1,5 +1,8 @@
 #!/bin/bash
+# Author: Angel Castillo <angel.castillob@protonmail.com>
+# Copyright 2026 Biglup Labs
 # SPDX-License-Identifier: Apache-2.0
+
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 out=scripts/misra/.results

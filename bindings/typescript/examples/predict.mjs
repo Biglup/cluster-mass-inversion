@@ -1,3 +1,9 @@
+/**
+ * @author Angel Castillo <angel.castillob@protonmail.com>
+ * Copyright 2026 Biglup Labs
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
 import assert from 'node:assert/strict';
 import { predict } from '@biglup/cluster-mass-inversion';
 

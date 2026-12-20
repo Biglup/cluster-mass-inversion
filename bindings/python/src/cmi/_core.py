@@ -1,5 +1,7 @@
+# Author: Angel Castillo <angel.castillob@protonmail.com>
 # Copyright 2026 Biglup Labs
 # SPDX-License-Identifier: Apache-2.0
+
 """Buffer management and sampler diagnostics for the simple C ABI."""
 
 # INCLUDES ********************************************************************
@@ -48,6 +50,7 @@ def _width(profile):
     bins, apertures, velocities = dimensions(profile)
     weak_annuli = bins - apertures - 1
     observations = apertures + _WEAK_CHANNELS * weak_annuli + velocities
+
     return bins + EXTRA_PARAMETERS + bins + velocities + observations
 
 
@@ -56,6 +59,7 @@ def _rank_normalize(split):
     pooled = split.reshape(-1, split.shape[-1])
     ranks = rankdata(pooled, axis=0)
     probabilities = (ranks - _BLOM_OFFSET) / (len(pooled) + 1 - 2 * _BLOM_OFFSET)
+
     return norm.ppf(probabilities).reshape(split.shape)
 
 
@@ -65,6 +69,7 @@ def _split_rhat(scores):
     within = scores.var(axis=1, ddof=1).mean(axis=0)
     between = scores.mean(axis=1).var(axis=0, ddof=1)
     pooled = within * (length - 1) / length + between
+
     return np.sqrt(pooled / within), within, pooled
 
 
@@ -74,6 +79,7 @@ def _autocovariance(scores):
     centered = scores - scores.mean(axis=1, keepdims=True)
     spectrum = np.fft.rfft(centered, n=2 * length, axis=1)
     products = np.fft.irfft(abs(spectrum)**2, axis=1)
+
     return products[:, :length].mean(axis=0) / length
 
 
@@ -82,9 +88,11 @@ def _bulk_ess(scores, within, pooled):
     chains, length, _ = scores.shape
     correlation = 1 - (within - _autocovariance(scores)) / pooled
     correlation[0] = 1
+
     pairs = correlation[::2] + correlation[1::2]
     monotone = np.maximum(0, np.minimum.accumulate(pairs, axis=0))
     correlation_time = np.maximum(1, 2 * monotone.sum(axis=0) - 1)
+
     return chains * length / correlation_time
 
 
@@ -93,8 +101,10 @@ def _biweight(draws):
     median = np.median(draws, axis=0)
     deviation = abs(draws - median)
     mad = np.median(deviation, axis=0)
+
     distance = deviation / (_BIWEIGHT_TUNING * np.where(mad > 0, mad, 1))
     weights = np.maximum(0, 1 - distance * distance)**2
+
     return median + np.sum(weights * (draws - median), axis=0) / np.sum(weights, axis=0)
 
 
@@ -103,6 +113,7 @@ def _column_diagnostics(chains, draws):
     varying = np.ptp(draws, axis=0) > 0
     rhat = np.ones(draws.shape[1])
     bulk_ess = np.zeros(draws.shape[1])
+
     rhat[varying], bulk_ess[varying] = diagnostics(chains[:, :, varying])
     return rhat, bulk_ess
 
@@ -114,6 +125,7 @@ def require_unmasked(value):
     """Reject missing measurements before conversion can expose their stored values."""
     if np.ma.is_masked(value):
         raise ValueError('Masked values are not supported')
+
     if isinstance(value, (list, tuple)):
         for item in value:
             require_unmasked(item)
@@ -129,16 +141,21 @@ def pack(e, ns, v, cal, obs, sd, fg, sigma):
     require_unmasked((e, ns, v, cal, obs, sd, fg, sigma))
     edges = np.asarray(e, dtype=float)
     radii = np.asarray(v, dtype=float)
+
     if edges.ndim != 1 or radii.ndim != 1:
         raise ValueError('Expected one-dimensional grids')
+
     header = [len(edges), ns, len(radii), sigma, fg]
     data = np.concatenate((header, edges, cal.ravel(), obs, sd, radii))
     profile = np.zeros(lib.CMI_MAX_INPUT)
+
     if len(data) > len(profile):
         raise ValueError('Grid exceeds solver capacity')
+
     profile[:len(data)] = data
     length = ffi.new('int *')
     _check(lib.cmi_prepare(_ptr(profile), len(data), len(profile), length))
+
     return profile[:length[0]]
 
 
@@ -147,8 +164,10 @@ def predict(x, z, flags):
     require_unmasked((x, z))
     parameters = np.require(z, dtype=float, requirements=['C', 'A'])
     row = np.empty(_width(x))
+
     _check(lib.cmi_predict(_ptr(x), len(x), _ptr(parameters), parameters.size,
                            flags, _ptr(row), row.size))
+
     return row
 
 
@@ -156,11 +175,14 @@ def run(x, flags, thin):
     """Sample one independent stream per seed, in seed order."""
     require_unmasked(x)
     chains = np.empty((len(SEEDS), lib.CMI_KEEP, _width(x)))
+
     for stream, seed in enumerate(SEEDS):
         draws = chains[stream]
         _check(lib.cmi_sample(_ptr(x), len(x), flags, seed, stream, thin, _ptr(draws), draws.size))
+
     if not np.isfinite(chains).all():
         raise ArithmeticError('Nonfinite result')
+
     return chains
 
 
@@ -170,8 +192,10 @@ def diagnostics(values):
     split = values.reshape(len(SEEDS) * _SPLITS_PER_CHAIN, lib.CMI_KEEP // _SPLITS_PER_CHAIN, -1)
     scores = _rank_normalize(split)
     rhat, within, pooled = _split_rhat(scores)
+
     folded = abs(split - np.median(split, axis=(0, 1)))
     folded_rhat, _, _ = _split_rhat(_rank_normalize(folded))
+
     return np.maximum(rhat, folded_rhat), _bulk_ess(scores, within, pooled)
 
 
@@ -181,6 +205,7 @@ def summary(y, k=_DEFAULT_BINS):
     draws = y.reshape(-1, y.shape[-1])
     rhat, bulk_ess = _column_diagnostics(y, draws)
     covariance = np.cov(draws[:, :k + EXTRA_PARAMETERS], rowvar=False)
+
     return dict(quantiles=np.quantile(draws, _QUANTILES, axis=0).T.tolist(),
                 biweight=_biweight(draws).tolist(), rhat=rhat.tolist(),
                 bulk_ess=bulk_ess.tolist(), covariance=covariance.tolist())

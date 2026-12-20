@@ -1,11 +1,14 @@
 /**
+ * @author Angel Castillo <angel.castillob@protonmail.com>
  * Copyright 2026 Biglup Labs
  * SPDX-License-Identifier: Apache-2.0
  */
 
 import fs from 'fs';
 import assert from 'assert';
-import { calibrate, distances, fit, predict, velocityError } from '@biglup/cluster-mass-inversion';
+import {
+  calibrate, composeCovariance, distances, fit, fitNfw, nfwKappa, nfwProfile, predict, velocityError,
+} from '@biglup/cluster-mass-inversion';
 if (!globalThis.atob) globalThis.atob = (s) => Buffer.from(s, 'base64').toString('binary');
 
 /** Read shared synthetic data from the consumer tree. */
@@ -124,9 +127,131 @@ async function annuli(profile, truth, discrete) {
   await assert.rejects(() => fit(profile, undefined, { exactAnnuli: 1 }));
 }
 
+/** Construct a diagonal covariance plus a shared variance. */
+function matrix(size, diagonal, shared = 0) {
+  return Array.from({ length: size }, (_, i) =>
+    Array.from({ length: size }, (_, j) => shared + (i === j ? diagonal : 0)),
+  );
+}
+
+/** Compare a spherical normalization, independent projected means and a correlated SciPy fit. */
+async function halos() {
+  const geometry = { rhoCritical: 0.004, sigmaCritical: 35 };
+  const edges = [0.08, 0.2, 0.4, 0.8, 1.5, 3];
+  const radius = Math.cbrt(3 * 16 / (800 * Math.PI * geometry.rhoCritical));
+  const profile = await nfwProfile(radius, 16, 3.5, geometry);
+  assert(Math.abs(profile.radius_200c - radius) < 1e-13);
+  assert(Math.abs(profile.scale_radius - radius / 3.5) < 1e-13);
+  assert(Math.abs(profile.enclosed_mass - 16) < 1e-12);
+  const volume = 4 * Math.PI * profile.scale_radius ** 3 * 3.5 * 4.5 ** 2;
+  assert(Math.abs(profile.density * volume * (Math.log(4.5) - 3.5 / 4.5) - 16) < 1e-12);
+  const truth = [
+    0.8775069986725377, 0.46134379738534675, 0.2410259695706349,
+    0.10947537753484493, 0.04396203081117854, 0.014865458269978477,
+  ];
+  const kappa = await nfwKappa(edges, 16, 3.5, geometry);
+  truth.forEach((value, i) => assert(Math.abs(value - kappa[i]) < 1e-12));
+  const options = { ...geometry, lss: matrix(6, 0, 2e-7), intrinsic: matrix(6, 0) };
+  const covariance = matrix(6, 1e-6);
+  const recovered = await fitNfw({ kappa, covariance }, edges, options);
+  assert(Math.abs(recovered.mass_200c - 16) < 1e-6);
+  assert(Math.abs(recovered.concentration_200c - 3.5) < 1e-7);
+  assert(Math.abs(recovered.radius_200c - radius) < 1e-7);
+  assert(recovered.chi2 < 1e-12);
+  assert.strictEqual(recovered.dof, 4);
+  assert(recovered.evaluations > 0);
+  assert.deepStrictEqual(recovered.active_bounds, [0, 0]);
+  assert.deepStrictEqual(recovered.covariance, matrix(6, 1e-6, 2e-7));
+  const noise = [0.001, -0.002, 0.001, 0.002, -0.001, 0.001];
+  const observed = truth.map((value, i) => value + noise[i]);
+  const noisy = await fitNfw({ kappa: observed, covariance }, edges, options);
+  assert(Math.abs(noisy.mass_200c - 15.9767775788) < 1e-5);
+  assert(Math.abs(noisy.concentration_200c - 3.5043498016) < 1e-5);
+  assert(Math.abs(noisy.chi2 - 11.5539505238) < 1e-7);
+  assert(Math.abs(noisy.whitened_residuals[1] + 1.85694817) < 1e-5);
+  assert(Math.abs(noisy.kappa[5] - 0.01483601) < 1e-7);
+  assert.deepStrictEqual(covariance, matrix(6, 1e-6));
+  await assert.rejects(() => nfwProfile(0, 16, 3.5, geometry));
+  await assert.rejects(() => nfwProfile(radius, '16', 3.5, geometry));
+  await assert.rejects(() => nfwKappa([1, 1], 16, 3.5, geometry));
+  await assert.rejects(() => nfwKappa([1, NaN], 16, 3.5, geometry));
+  await assert.rejects(() => nfwKappa(edges, 16, 3.5, { rhoCritical: 0.004 }));
+  await assert.rejects(() => fitNfw({ kappa, covariance: matrix(6, 0) }, edges, options));
+  await assert.rejects(() => fitNfw({ kappa, covariance }, edges.slice(1), options));
+  await assert.rejects(() => fitNfw({ kappa, covariance }, edges.slice(0, 2), options));
+}
+
+/** Verify signed correlations and reject incomplete, invalid or ambiguous covariance inputs. */
+async function composition() {
+  const data = {
+    kappa: [0.5, 0.25],
+    names: ['kappa_0', 'kappa_1', 'kappa_ext'],
+    covariance: [[4, 1, 0], [1, 2, 0], [0, 0, 1]],
+  };
+  const lss = [[1, -2], [-2, 4]];
+  const intrinsic = matrix(2, 1);
+  const options = { lss, intrinsic };
+  assert.deepStrictEqual(await composeCovariance(data, options), [[6, -1], [-1, 7]]);
+  for (const invalid of [
+    undefined, [[1]], [[1, 0], [0]], [[1, 0], Array(2)], [[1, 1], [0, 1]],
+    [[1, 2], [2, 1]], [[NaN, 0], [0, 1]], [['1', 0], [0, 1]],
+  ]) {
+    await assert.rejects(() => composeCovariance(data, { lss, intrinsic: invalid }));
+    await assert.rejects(() => composeCovariance(data, { lss: invalid, intrinsic }));
+  }
+  for (const invalid of [
+    { names: undefined }, { names: data.names.slice().reverse() },
+    { names: ['kappa_0', 'kappa_1', 'kappa_2'] }, { covariance: matrix(72, 1) },
+    { kappa: [0.5, 6] }, { kappa: [0.5, NaN] }, { covariance: undefined },
+  ]) {
+    await assert.rejects(() => composeCovariance({ ...data, ...invalid }, options));
+  }
+}
+
+/** Exercise all 71 statistical rows and both 64-bin scatter terms through the fit. */
+async function haloCapacity() {
+  const edges = Array.from({ length: 64 }, (_, i) => (i + 1) / 16);
+  const geometry = { rhoCritical: 0.004, sigmaCritical: 35 };
+  const options = { ...geometry, lss: matrix(64, 2e-6), intrinsic: matrix(64, 3e-6) };
+  const kappa = await nfwKappa(edges, 16, 3.5, geometry);
+  const names = Array.from({ length: 71 }, (_, i) => (i < 64 ? 'kappa_' : 'extra_') + i);
+  const data = { kappa, covariance: matrix(71, 1e-6), names };
+  const recovered = await fitNfw(data, edges, options);
+  assert.strictEqual(recovered.dof, 62);
+  assert.strictEqual(recovered.whitened_residuals.length, 64);
+  assert(Math.abs(recovered.covariance[63][63] - 6e-6) < 1e-18);
+  assert(Math.abs(recovered.mass_200c - 16) < 1e-6);
+  assert(Math.abs(recovered.kappa[63] - kappa[63]) < 1e-8);
+  await assert.rejects(() => fitNfw(data, [...edges, 5], options));
+  await assert.rejects(() => composeCovariance({ ...data, kappa: Array(65).fill(1) }, options));
+  const many = Array.from({ length: 8192 }, (_, i) => (i + 1) / 8192);
+  assert.strictEqual((await nfwKappa(many, 16, 3.5, geometry)).length, many.length);
+  await assert.rejects(() => nfwKappa([...many, 2], 16, 3.5, geometry));
+}
+
+/** Use both measured convergence blocks directly and compare with their marginal spreads. */
+async function invertedHalo(profile, result) {
+  const bins = profile.edges.length;
+  const options = {
+    rhoCritical: 0.004, sigmaCritical: profile.sigma,
+    lss: matrix(bins, 0, 1e-6), intrinsic: matrix(bins, 2e-6),
+  };
+  for (const fit of [result.lens, result.joint]) {
+    fit.density.forEach((bin, i) => assert(Math.abs(bin.sd ** 2 - fit.covariance[i][i]) < 1e-14));
+    assert(fit.covariance[0][1] < 0);
+    const halo = await fitNfw(fit, profile.edges, options);
+    assert.strictEqual(halo.covariance[0][1], fit.covariance[0][1] + 1e-6);
+    assert(Number.isFinite(halo.chi2));
+    await assert.rejects(() => fitNfw({ ...fit, covariance: undefined }, profile.edges, options));
+  }
+}
+
 /** Check installed exports, default fits and malformed inputs. */
 async function main() {
   await cosmology();
+  await halos();
+  await composition();
+  await haloCapacity();
   projection();
   const reference = read('manifest.json');
   const weak = read('weak.json');
@@ -142,6 +267,7 @@ async function main() {
     if (entry.file === 'weak.json') {
       scores('lensing', result.lens, truth, reference.eq40.lensing, 0.2887082207);
       scores('joint', result.joint, truth, reference.eq40.joint, 0.2855113546);
+      await invertedHalo(weak, result);
       await annuli(weak, truth, result);
     }
   }

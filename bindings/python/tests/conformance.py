@@ -1,5 +1,7 @@
+# Author: Angel Castillo <angel.castillob@protonmail.com>
 # Copyright 2026 Biglup Labs
 # SPDX-License-Identifier: Apache-2.0
+
 """Native ABI, profile conversion and posterior summary checks."""
 
 # INCLUDES ********************************************************************

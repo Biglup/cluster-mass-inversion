@@ -1,5 +1,6 @@
 /**
  * \file grid.h
+ * \author Angel Castillo <angel.castillob@protonmail.com>
  * \brief Gauss-Legendre workspace and radial response grid.
  *
  * \cond LICENSE

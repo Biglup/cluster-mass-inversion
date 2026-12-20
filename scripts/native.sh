@@ -1,4 +1,8 @@
 #!/bin/sh
+# Author: Angel Castillo <angel.castillob@protonmail.com>
+# Copyright 2026 Biglup Labs
+# SPDX-License-Identifier: Apache-2.0
+
 set -eu
 cd "$(dirname "$0")/.."
 cmake -S . -B build/native -DTESTING_ENABLED=ON -DCMAKE_BUILD_TYPE=Release
@@ -13,6 +17,6 @@ build/consumer/cmi_example
 cmake -S . -B build/san -DTESTING_ENABLED=ON -DSANITIZERS_ENABLED=ON -DCMAKE_BUILD_TYPE=Debug
 cmake --build build/san --parallel 2
 ctest --test-dir build/san --output-on-failure
-for test in test_profile test_boundaries; do
+for test in test_profile test_boundaries test_halo test_fit; do
   valgrind --error-exitcode=1 --leak-check=full --errors-for-leak-kinds=all build/native/lib/tests/"$test"
 done

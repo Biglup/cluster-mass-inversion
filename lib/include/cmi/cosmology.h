@@ -1,5 +1,6 @@
 /**
  * \file cosmology.h
+ * \author Angel Castillo <angel.castillob@protonmail.com>
  * \brief Distances and weighted source efficiencies in a flat matter and Lambda universe.
  *
  * \cond LICENSE

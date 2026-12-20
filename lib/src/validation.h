@@ -1,5 +1,6 @@
 /**
  * \file validation.h
+ * \author Angel Castillo <angel.castillob@protonmail.com>
  * \brief Validate compact and expanded buffers before indexing their fields.
  *
  * \cond LICENSE
@@ -43,17 +44,18 @@ static inline bool
 cmi_header(const double* input, int length, cmi_layout_t* layout)
 {
   bool valid = (input != NULL) && (length >= HEADER_SIZE) && (length <= CMI_MAX_INPUT) && cmi_finite_array(input, length);
+
   if (valid)
   {
-    valid = cmi_count(input[BIN_COUNT], MIN_BINS, MAX_BINS) &&
-      cmi_count(input[APERTURE_COUNT], 0, MAX_BINS) &&
-      cmi_count(input[VELOCITY_COUNT], 1, MAX_VELOCITIES) &&
-      (input[CRITICAL_DENSITY] > 0.0) && (input[SHEAR_MOMENT] >= 1.0);
+    valid = cmi_count(input[BIN_COUNT], MIN_BINS, MAX_BINS) && cmi_count(input[APERTURE_COUNT], 0, MAX_BINS) &&
+      cmi_count(input[VELOCITY_COUNT], 1, MAX_VELOCITIES) && (input[CRITICAL_DENSITY] > 0.0) && (input[SHEAR_MOMENT] >= 1.0);
   }
+
   if (valid)
   {
     valid = cmi_layout((int)input[BIN_COUNT], (int)input[APERTURE_COUNT], (int)input[VELOCITY_COUNT], layout);
   }
+
   return valid;
 }
 
@@ -63,8 +65,9 @@ cmi_header(const double* input, int length, cmi_layout_t* layout)
 static inline bool
 cmi_radii(const double* radii, int count, double lower)
 {
-  bool valid = true;
+  bool   valid    = true;
   double previous = lower;
+
   for (int i = 0; i < count; i++)
   {
     if (!((radii[i] > previous) && (radii[i] < CMI_CUTOFF_RADIUS)))
@@ -72,8 +75,10 @@ cmi_radii(const double* radii, int count, double lower)
       valid = false;
       break;
     }
+
     previous = radii[i];
   }
+
   return valid;
 }
 
@@ -84,17 +89,20 @@ static inline bool
 cmi_calibration_bounds(const double* bounds)
 {
   bool valid = true;
+
   for (int index = 0; index < CALIBRATION_COUNT; index++)
   {
-    const double low = bounds[BOUNDS_PER_INTERVAL * index];
-    const double high = bounds[(BOUNDS_PER_INTERVAL * index) + 1];
-    const bool efficiency = (index == SHEAR_EFFICIENCY) || (index == COUNT_EFFICIENCY);
+    const double low        = bounds[BOUNDS_PER_INTERVAL * index];
+    const double high       = bounds[(BOUNDS_PER_INTERVAL * index) + 1];
+    const bool   efficiency = (index == SHEAR_EFFICIENCY) || (index == COUNT_EFFICIENCY);
+
     if ((low >= high) || ((index != COUNT_SLOPE) && (low <= 0.0)) || (efficiency && (high > 1.0)))
     {
       valid = false;
       break;
     }
   }
+
   return valid;
 }
 
@@ -104,9 +112,10 @@ cmi_calibration_bounds(const double* bounds)
 static inline bool
 cmi_body(const double* input, const cmi_layout_t* layout)
 {
-  const int bins = (int)input[BIN_COUNT];
+  const int     bins  = (int)input[BIN_COUNT];
   const double* edges = &input[HEADER_SIZE];
-  bool valid = cmi_radii(edges, bins, 0.0) && cmi_calibration_bounds(&edges[bins]);
+  bool          valid = cmi_radii(edges, bins, 0.0) && cmi_calibration_bounds(&edges[bins]);
+
   for (int index = layout->offset - layout->data; index < layout->offset; index++)
   {
     if (input[index] <= 0.0)
@@ -115,6 +124,7 @@ cmi_body(const double* input, const cmi_layout_t* layout)
       break;
     }
   }
+
   return valid;
 }
 

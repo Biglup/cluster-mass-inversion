@@ -1,3 +1,7 @@
+# Author: Angel Castillo <angel.castillob@protonmail.com>
+# Copyright 2026 Biglup Labs
+# SPDX-License-Identifier: Apache-2.0
+
 """Send only project inputs to the Mac. Never upload .git, local secrets, or build outputs."""
 from pathlib import Path
 import sys, subprocess as sp, hashlib, tarfile, io, secrets

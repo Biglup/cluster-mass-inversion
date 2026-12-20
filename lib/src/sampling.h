@@ -1,5 +1,6 @@
 /**
  * \file sampling.h
+ * \author Angel Castillo <angel.castillob@protonmail.com>
  * \brief Reproducible random state and retained row arithmetic.
  *
  * \cond LICENSE
@@ -32,7 +33,7 @@
 enum
 {
   STREAM_COUNT = 4,
-  MAX_THIN = 128,
+  MAX_THIN     = 128,
   WARMUP_DRAWS = 300
 };
 
@@ -45,9 +46,11 @@ static inline uint32_t
 cmi_next(uint32_t state)
 {
   uint32_t next = state;
+
   next ^= next << 13U;
   next ^= next >> 17U;
   next ^= next << 5U;
+
   return next;
 }
 
@@ -57,12 +60,14 @@ cmi_next(uint32_t state)
 static inline int
 cmi_retained(int step, int thin)
 {
-  const int burn = thin * WARMUP_DRAWS;
-  int index = -1;
+  const int burn  = thin * WARMUP_DRAWS;
+  int       index = -1;
+
   if ((step >= burn) && (((step - burn) % thin) == 0))
   {
     index = (step - burn) / thin;
   }
+
   return index;
 }
 

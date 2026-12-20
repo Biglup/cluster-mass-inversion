@@ -1,4 +1,8 @@
 #!/bin/bash
+# Author: Angel Castillo <angel.castillob@protonmail.com>
+# Copyright 2026 Biglup Labs
+# SPDX-License-Identifier: Apache-2.0
+
 # Build installable archives and run the examples outside the checkout package trees.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -33,5 +37,6 @@ cp bindings/typescript/examples/{predict.mjs,compare.ts} "$base/consumer/"
   node predict.mjs
   node bindings/typescript/tests/conformance.mjs
 )
+PYTHONPATH="$base/site" python3 bindings/python/tests/halo_parity.py "$base/consumer/bindings/typescript/tests/halo_parity.mjs"
 python3 scripts/check-version.py "$base"
 printf '%s\n' "$base" >build/checked-packages

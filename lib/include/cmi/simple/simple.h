@@ -1,5 +1,6 @@
 /**
  * \file simple.h
+ * \author Angel Castillo <angel.castillob@protonmail.com>
  * \brief Binding interface using disjoint caller-owned buffers. Lengths count doubles.
  *
  * \cond LICENSE

@@ -36,7 +36,8 @@ PenaltyBreakAssignment: 1000
 PenaltyBreakComment: 1000
 PenaltyBreakFirstLessLess: 1000
 PenaltyIndentedWhitespace: 1000
-ColumnLimit: 0
+ColumnLimit: 132
+ReflowComments: false
 TabWidth: 2
 IndentWidth: 2
 ContinuationIndentWidth: 2
@@ -55,11 +56,12 @@ SpaceBeforeRangeBasedForLoopColon: false
 AlignEscapedNewlines: Left
 AlignAfterOpenBracket: AlwaysBreak
 AlignConsecutiveAssignments:
-  Enabled: false
+  Enabled: true
+  AlignCompound: true
 AlignConsecutiveBitFields:
   Enabled: true
 AlignConsecutiveDeclarations:
-  Enabled: false
+  Enabled: true
 AlignConsecutiveMacros:
   Enabled: true
 PointerAlignment: Left

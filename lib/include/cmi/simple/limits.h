@@ -1,5 +1,6 @@
 /**
  * \file limits.h
+ * \author Angel Castillo <angel.castillob@protonmail.com>
  * \brief Capacities measured in doubles and retained draws.
  *
  * \cond LICENSE

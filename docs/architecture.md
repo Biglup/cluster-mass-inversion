@@ -1,16 +1,17 @@
 # Architecture and units
 
-The [public umbrella](../lib/include/cmi/cmi.h) and [binding interface](../lib/include/cmi/simple/simple.h) expose the same numeric ABI. Each function has a self-contained header. Return codes, option bits and array limits use separate headers so that a consumer can include a single operation. The Python extension reads declarations from those headers. The WebAssembly bridge includes the same umbrella.
+The [public umbrella](../lib/include/cmi/cmi.h) includes the [inversion interface](../lib/include/cmi/simple/simple.h), [cosmology](../lib/include/cmi/cosmology.h) and [halo operations](../lib/include/cmi/halo.h). Each function has a self-contained header. Return codes, option bits and array limits use separate headers so that a consumer can include a single operation. The Python extension reads declarations from those headers. The WebAssembly bridge includes the same umbrella.
 
 | Internal header | Responsibility |
 | --- | --- |
 | [dimensions.h](../lib/src/dimensions.h) and [layout.h](../lib/src/layout.h) | Workspace bounds and checked element offsets |
+| [cholesky.h](../lib/src/cholesky.h) | Lower triangular factor of a positive definite convergence covariance |
 | [grid.h](../lib/src/grid.h) | Quadrature nodes, weights and borrowed radial edges used during preparation |
 | [model.h](../lib/src/model.h) | Borrowed model view shared by prediction and sampling |
 | [sampling.h](../lib/src/sampling.h) | Simulation state transitions and row retention |
 | [validation.h](../lib/src/validation.h) and [numeric.h](../lib/src/numeric.h) | Profile validation and the native or WASM math interface |
 
-The native C library owns quadrature, mass and potential responses, forward predictions, priors, likelihood and Metropolis sampling. It uses caller buffers, no heap allocation and no I/O. Python CFFI and the WebAssembly bridge use [the same API](../lib/include/cmi/simple/simple.h). The WebAssembly instance has its own scratch memory. Each fit gets a new instance. Python and TypeScript still summarize the returned draws in their own languages. This allows full rank diagnostics and optional chains in Python and lighter summaries in the browser.
+The native C library owns quadrature, mass and potential responses, forward predictions, priors, likelihood and Metropolis sampling. It also computes spherical NFW profiles, combines convergence covariances and fits mass and concentration. It uses caller buffers, no heap allocation and no I/O. Python CFFI and the WebAssembly bridge use the same public C API. The WebAssembly instance has its own scratch memory. Each fit gets a new instance. Python and TypeScript still summarize the returned draws in their own languages. This allows full rank diagnostics and optional chains in Python and lighter summaries in the browser.
 
 ## Profile
 
@@ -59,6 +60,10 @@ Combine `CMI_VELOCITIES`, `CMI_FREE_CALIBRATION` and `CMI_EXACT_ANNULI` with bit
 
 [Sections IV and V and Appendix A](https://arxiv.org/html/2505.04694v2#S4) motivate the method. The implementation truncates the Abel and potential integrals at 20 Mpc/h, uses 40-point Gauss-Legendre quadrature and interpolates between 101 slope nodes spaced by 0.02. The open slope interval, subcritical lensing checks and positive spherical mass and potential depth at velocity radii restrict posterior support. These choices and the numerical sampling schedule can affect comparisons with published estimates.
 
-The Python covariance is the statistical sample covariance of the active parameters. In the optional [spherical NFW analysis](halo.md), `cmi.halo.compose_covariance(result, lss=lss, intrinsic=intrinsic)` adds two supplied convergence covariances to its convergence block. `fit_nfw(result, edges, rho_critical=rho_critical, sigma_critical=profile["sigma"], lss=lss, intrinsic=intrinsic)` uses that fixed sum. This conditional fit cannot recover the authors' marginalized posterior. The large-scale structure and intrinsic terms require external estimates and are separate from the measurement errors used in the inversion.
+## Spherical halo analysis
+
+The optional [spherical NFW fit](halo.md) uses the reconstructed convergence and its statistical sample covariance. Python stores the full covariance of active parameters. TypeScript stores the convergence block, computed from the same retained rows as the per-bin estimates. Both bindings pass the statistical matrix, its dimension and two additional K by K matrices to `cmi_compose_covariance`. Large-scale structure and intrinsic scatter require external estimates and are separate from the measurement errors in the inversion.
+
+The [projection](../lib/src/nfw.c) averages the untruncated halo over the disk and annuli. The [covariance calculation](../lib/src/covariance.c) validates all components and the [bounded solver](../lib/src/fit.c) uses a single Cholesky factor of their sum. This conditional fit cannot recover the authors' marginalized posterior.
 
 The [A2261 comparison](reference-data.md) uses four published apertures. Full comparisons still require the original calibrated observables, errors, source information and covariance terms for A2261 and the projected TNG300-1 data and truth vectors. A fixed author-supplied parameter vector with masses, potential, amplitudes and likelihoods would help settle the outer boundary convention.

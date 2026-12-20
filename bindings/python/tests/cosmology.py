@@ -1,5 +1,7 @@
+# Author: Angel Castillo <angel.castillob@protonmail.com>
 # Copyright 2026 Biglup Labs
 # SPDX-License-Identifier: Apache-2.0
+
 """Independent flat cosmology checks with Astropy and closed-form limits."""
 
 # INCLUDES ********************************************************************
