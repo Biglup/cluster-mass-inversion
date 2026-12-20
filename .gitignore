@@ -53,3 +53,25 @@ dkms.conf
 
 # debug information files
 *.dwo
+build/
+dist/
+*.egg-info/
+__pycache__/
+*.so
+*.o
+*.pyc
+.venv/
+node_modules/
+.env*
+*.key
+*.pem
+*.wasm
+bindings/typescript/src/wasm.ts
+bindings/python/vendor/
+
+*.dump
+*.ctu-info
+.results/
+*.plist
+
+scripts/misra/misra2012

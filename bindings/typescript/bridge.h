@@ -1,0 +1,61 @@
+/**
+ * \file bridge.h
+ * \brief WebAssembly exports backed by instance-local storage.
+ *
+ * \cond LICENSE
+ * SPDX-License-Identifier: Apache-2.0
+ * Copyright 2026 Biglup Labs
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License").
+ * You may obtain a copy at https://www.apache.org/licenses/LICENSE-2.0
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ * \endcond
+ */
+
+#ifndef BIGLUP_LABS_BINDINGS_TYPESCRIPT_BRIDGE_H
+#define BIGLUP_LABS_BINDINGS_TYPESCRIPT_BRIDGE_H
+
+/* INCLUDES *********************************************************************/
+
+#include <stdint.h>
+
+/* DECLARATIONS *****************************************************************/
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/**
+ * \brief Address of the compact input workspace in this WebAssembly instance.
+ */
+double* input_buffer(void);
+/**
+ * \brief Address of the output rows, overwritten on the next computation.
+ */
+double* draw_buffer(void);
+/**
+ * \brief Address of the parameter vector for one forward prediction.
+ */
+double* parameter_buffer(void);
+/**
+ * \brief Expand n initialized doubles and remember the resulting length.
+ */
+int prepare(int n);
+/**
+ * \brief Predict one row for n parameters and the requested model flags.
+ */
+int projected(int n, int flags);
+/**
+ * \brief Fill the output workspace with a single seeded chain.
+ */
+int solve(int flags, uint32_t seed, int stream, int thin);
+
+#ifdef __cplusplus
+}
+#endif /* __cplusplus */
+
+#endif // BIGLUP_LABS_BINDINGS_TYPESCRIPT_BRIDGE_H

@@ -1,0 +1,18 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mkdir -p build/proofs
+cbmc --version
+for name in entry prepare layout sampling; do
+  files=("proofs/cbmc/$name.c")
+  if [[ $name == entry ]]; then files+=(lib/src/model.c lib/src/sample.c); fi
+  if [[ $name == prepare ]]; then files+=(lib/src/prepare.c); fi
+  log="build/proofs/$name.log"
+  timeout 270 cbmc "${files[@]}" -Ilib/include -Ilib/src --c11 --function main \
+    --unwind 6 --unwinding-assertions --bounds-check --pointer-check --pointer-overflow-check \
+    --signed-overflow-check --unsigned-overflow-check --conversion-check --div-by-zero-check \
+    --undefined-shift-check >"$log" 2>&1 || { tail -25 "$log"; exit 1; }
+  grep -q 'VERIFICATION SUCCESSFUL' "$log" || { tail "$log"; exit 1; }
+  echo "$name"
+  tail -2 "$log"
+done

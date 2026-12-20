@@ -1,0 +1,10 @@
+Cluster Mass Inversion
+Biglup Labs
+
+The repository uses Apache-2.0 except where marked otherwise. The numerical
+core and its public header retain their BSD-3-Clause identifiers. Include
+the accompanying BSD-3-Clause.txt when redistributing native or embedded builds.
+
+This independent research implementation draws on Umetsu, Pizzardo, Diaferio
+and Geller (2025), https://doi.org/10.3847/1538-4357/aded91.
+No affiliation with the authors or their institutions is implied.

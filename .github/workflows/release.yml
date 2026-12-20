@@ -1,0 +1,98 @@
+name: Binding packages
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  packages:
+    name: Build, install and test Python and npm archives
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      OPENBLAS_NUM_THREADS: 1
+      OMP_NUM_THREADS: 1
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require a release tag on main
+        if: github.ref_type == 'tag'
+        run: git merge-base --is-ancestor HEAD origin/main
+      - name: Install toolchain
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends gcc python3-dev python3-pip python3-setuptools python3-wheel python3-cffi python3-numpy python3-scipy python3-astropy node-typescript clang-18 lld-18 patchelf
+          export PATH="/usr/bin:$PATH"
+          python3 -m pip install --target "$RUNNER_TEMP/repair" auditwheel==6.4.2
+      - name: Test source archive, wheel, declarations and embedded WebAssembly
+        run: |
+          export PATH="/usr/lib/llvm-18/bin:/usr/bin:$PATH"
+          bash scripts/bindings.sh
+      - name: Test the manylinux wheel and checksum the release files
+        run: |
+          base="$(cat build/checked-packages)"
+          mkdir -p packages/python packages/npm
+          cp "$base"/python/*.tar.gz packages/python/
+          cp "$base"/npm/*.tgz packages/npm/
+          export PATH="/usr/bin:$PATH"
+          PYTHONPATH="$RUNNER_TEMP/repair" "$RUNNER_TEMP/repair/bin/auditwheel" repair "$base"/wheels/*.whl -w packages/python
+          export PATH="/usr/lib/llvm-18/bin:/usr/bin:$PATH"
+          python3 -m pip install --no-index --no-deps --target "$base/repaired" packages/python/*.whl
+          PYTHONPATH="$base/repaired" python3 bindings/python/tests/conformance.py
+          PYTHONPATH="$base/repaired" python3 bindings/python/examples/predict.py
+          cd packages
+          sha256sum python/* npm/* | tee SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: checked-packages
+          if-no-files-found: error
+          path: packages/
+
+  native:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    uses: ./.github/workflows/ci.yml
+
+  analysis:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    uses: ./.github/workflows/static-code-analysis.yml
+
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag' && vars.CMI_PUBLISH == 'true'
+    needs: [packages, native, analysis]
+    strategy:
+      fail-fast: false
+      matrix:
+        registry: [npm, PyPI]
+    name: Publish checked archives to ${{ matrix.registry }}
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: checked-packages
+          path: packages
+      - name: Verify the checked artifacts
+        working-directory: packages
+        run: sha256sum --check SHA256SUMS
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: matrix.registry == 'npm'
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Publish the checked npm archive using trusted publishing
+        if: matrix.registry == 'npm'
+        run: npm publish ./packages/npm/*.tgz --provenance --access public
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        if: matrix.registry == 'PyPI'
+        with:
+          packages-dir: packages/python/
