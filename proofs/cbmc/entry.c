@@ -20,6 +20,18 @@ main(void)
   const uint32_t seed  = nondet_u32();
   double         input = 11.0, parameter = 2.0, output = 3.0;
 
+  const int size = nondet_int();
+
+  assert(cmi_spherical_mass(NULL, n, &parameter, p, &input, size, &output, cap) == CMI_INVALID);
+  assert(cmi_spherical_mass(&input, n, NULL, p, &input, size, &output, cap) == CMI_INVALID);
+  assert(cmi_spherical_mass(&input, n, &parameter, p, NULL, size, &output, cap) == CMI_INVALID);
+  assert(cmi_spherical_mass(&input, n, &parameter, p, &input, size, NULL, cap) == CMI_INVALID);
+
+  if (size < 1 || size > CMI_MAX_RADII || n < 5 || n > CMI_MAX_INPUT)
+  {
+    assert(cmi_spherical_mass(&input, n, &parameter, p, &input, size, &output, cap) == CMI_INVALID);
+  }
+
   assert(cmi_predict(NULL, n, &parameter, p, f, &output, cap) == CMI_INVALID);
   assert(cmi_predict(&input, n, NULL, p, f, &output, cap) == CMI_INVALID);
   assert(cmi_predict(&input, n, &parameter, p, f, NULL, cap) == CMI_INVALID);

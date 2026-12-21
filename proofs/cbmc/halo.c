@@ -29,11 +29,14 @@ extern int nondet_int(void);
 int
 main(void)
 {
-  const int         bins = nondet_int(), parameters = nondet_int(), capacity = nondet_int();
-  const double      edge = 0.1, observed = 0.2, statistical = 1.0, lss = 2.0, intrinsic = 3.0;
-  double            output = 7.0;
-  cmi_nfw_profile_t profile;
-  cmi_nfw_fit_t     fit;
+  const int           bins = nondet_int(), parameters = nondet_int(), capacity = nondet_int();
+  const double        edge = 0.1, observed = 0.2, statistical = 1.0, lss = 2.0, intrinsic = 3.0;
+  double              output = 7.0;
+  cmi_nfw_profile_t   profile;
+  cmi_nfw_fit_t       fit;
+  cmi_nfw_posterior_t posterior;
+  const int           grid = nondet_int();
+  posterior.mass_200c[0]   = 10.0;
 
   profile.density = 8.0;
   fit.mass_200c   = 9.0;
@@ -83,6 +86,16 @@ main(void)
     assert(cmi_fit_nfw(&edge, &observed, bins, 0.004, 35.0, &statistical, &fit) == CMI_INVALID);
   }
 
+  if (bins < 3 || bins > CMI_NFW_MAX_BINS || grid < CMI_NFW_MIN_GRID || grid > CMI_NFW_MAX_GRID)
+  {
+    assert(cmi_nfw_posterior(&edge, &observed, bins, 0.004, 35., &statistical, grid, &output, capacity, &posterior) == CMI_INVALID);
+  }
+  else if (capacity < grid * grid)
+  {
+    assert(
+      cmi_nfw_posterior(&edge, &observed, bins, 0.004, 35., &statistical, grid, &output, capacity, &posterior) == CMI_CAPACITY);
+  }
+  assert(posterior.mass_200c[0] == 10.0);
   assert(output == 7.0);
   assert(profile.density == 8.0);
   assert(fit.mass_200c == 9.0);

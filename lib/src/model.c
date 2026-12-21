@@ -22,6 +22,7 @@
 #include "model.h"
 #include "validation.h"
 #include <cmi/simple/predict.h>
+#include <cmi/simple/spherical.h>
 
 /* STATIC FUNCTIONS *************************************************************/
 
@@ -195,7 +196,7 @@ predict_lensing(const cmi_model_t* model, const double* parameters, bool exact, 
  * \brief Linearly interpolate the power-law response and add the continuous-area bin contributions.
  */
 static double
-response(const double* coefficients, const double* parameters, int bins)
+response(const double* coefficients, double disk, const double* parameters, int bins)
 {
   const double position = parameters[bins + EXTERIOR_SLOPE] * (1.0 / CMI_SLOPE_STEP);
   const int    lower    = (position >= (double)SLOPE_INTERVALS) ? (SLOPE_INTERVALS - 1) : (int)position;
@@ -204,9 +205,48 @@ response(const double* coefficients, const double* parameters, int bins)
   const double  increment = (position - (double)lower) * (slopes[lower + 1] - slopes[lower]);
   double        total     = parameters[bins + EXTERIOR_DENSITY] * (slopes[lower] + increment);
 
-  for (int bin = 0; bin < bins; bin++)
+  total += disk * parameters[0];
+
+  for (int bin = 1; bin < bins; bin++)
   {
     total += coefficients[bin] * parameters[bin];
+  }
+
+  return total;
+}
+
+/**
+ * \brief Bound the linear interpolation error by step squared times the maximum second derivative over eight.
+ * Differentiating twice introduces log(R/boundary)^2. The positive cylinder and subtracted Abel
+ * correction are each bounded by pi r^2 per unit surface density. The potential integrates this
+ * bound against 2 G / r^2 from the velocity radius to the cutoff.
+ */
+static double
+interpolation_bound(const cmi_model_t* model)
+{
+  const double boundary  = model->edges[model->bins - 1];
+  const double log_ratio = cmi_log(CMI_CUTOFF_RADIUS / boundary);
+
+  return CMI_PI * model->critical_density * cmi_square(CMI_SLOPE_STEP * log_ratio) / 8.0;
+}
+
+/**
+ * \brief Recompute an ambiguous sign at the actual exterior slope before testing support.
+ */
+static double
+supported_response(const cmi_model_t* model, const double* parameters, int index, bool potential)
+{
+  const int     offset       = index * (model->bins + SLOPE_NODES);
+  const double* coefficients = potential ? &model->potential[offset] : &model->mass[offset];
+  const double  disk         = potential ? coefficients[0] : model->disk[index];
+  const double  radius       = model->radii[index];
+  const double  scale        = potential ? 2.0 * CMI_GRAVITY * (CMI_CUTOFF_RADIUS - radius) : cmi_square(radius);
+  const double  bound        = model->interpolation_bound * parameters[model->bins + EXTERIOR_DENSITY] * scale;
+  double        total        = response(coefficients, disk, parameters, model->bins);
+
+  if ((bound > 0.0) && (total >= -bound) && (total <= bound))
+  {
+    cmi_direct_response(model, parameters, &model->radii[index], 1, potential, &total);
   }
 
   return total;
@@ -229,10 +269,9 @@ predict_dynamics(const cmi_model_t* model, const double* parameters, bool veloci
       continue;
     }
 
-    const int    offset = radius * (model->bins + SLOPE_NODES);
-    const double depth  = response(&model->potential[offset], parameters, model->bins);
+    const double depth = supported_response(model, parameters, radius, true);
 
-    spherical[radius] = response(&model->mass[offset], parameters, model->bins);
+    spherical[radius] = supported_response(model, parameters, radius, false);
 
     if (!((depth > 0.0) && (spherical[radius] > 0.0)))
     {
@@ -254,7 +293,7 @@ cmi_read_model(cmi_model_t* model, const double* input, int length, int flags)
   static const int ALL_FLAGS = CMI_VELOCITIES + CMI_FREE_CALIBRATION + CMI_EXACT_ANNULI + CMI_FIXED_DEPLETION + CMI_PHYSICAL_ONLY;
 
   cmi_layout_t layout;
-  const bool   valid = (flags >= 0) && (flags <= ALL_FLAGS) && cmi_header(input, length, &layout) && (length == layout.size) &&
+  bool         valid = (flags >= 0) && (flags <= ALL_FLAGS) && cmi_header(input, length, &layout) && (length == layout.size) &&
     cmi_body(input, &layout);
 
   if (valid)
@@ -276,8 +315,10 @@ cmi_read_model(cmi_model_t* model, const double* input, int length, int flags)
     model->observed = &model->bounds[BOUNDS_PER_INTERVAL * (int)CALIBRATION_COUNT];
     model->errors   = &model->observed[layout.data];
 
-    model->potential = &input[layout.offset];
-    model->mass      = &model->potential[model->velocities * (model->bins + SLOPE_NODES)];
+    model->interpolation_bound = interpolation_bound(model);
+    model->potential           = &input[layout.offset];
+    model->mass                = &model->potential[model->velocities * (model->bins + SLOPE_NODES)];
+    valid                      = cmi_read_radii(model);
   }
 
   return valid;
@@ -324,6 +365,46 @@ cmi_predict(const double* input, int length, const double* parameters, int count
     if (capacity >= model.width)
     {
       status = cmi_evaluate(&model, parameters, flags, row) ? CMI_OK : CMI_INVALID;
+    }
+  }
+
+  return status;
+}
+
+int
+cmi_spherical_mass(
+  const double* input,
+  int           length,
+  const double* parameters,
+  int           count,
+  const double* radii,
+  int           size,
+  double*       output,
+  int           capacity)
+{
+  static const double MIN_RADIUS = 1e-8;
+  cmi_model_t         model;
+  int                 status = CMI_INVALID;
+
+  if (
+    (parameters != NULL) && (radii != NULL) && (output != NULL) && (size > 0) && (size <= CMI_MAX_RADII) &&
+    cmi_read_model(&model, input, length, 0) && (count == model.parameters) && valid_parameters(&model, parameters) &&
+    cmi_radii(radii, size, MIN_RADIUS))
+  {
+    const int required = (2 * size) - 1;
+
+    status = CMI_CAPACITY;
+
+    if (capacity >= required)
+    {
+      cmi_direct_response(&model, parameters, radii, size, false, output);
+
+      for (int index = 1; index < size; index++)
+      {
+        output[size + index - 1] = output[index] - output[index - 1];
+      }
+
+      status = cmi_finite_array(output, required) ? CMI_OK : CMI_NUMERIC;
     }
   }
 

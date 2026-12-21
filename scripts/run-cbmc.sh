@@ -7,13 +7,17 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p build/proofs
 cbmc --version
-for name in entry prepare layout sampling halo; do
+for name in entry prepare layout sampling scatter halo; do
   files=("proofs/cbmc/$name.c")
   unwind=6
-  if [[ $name == entry ]]; then files+=(lib/src/model.c lib/src/sample.c); fi
+  if [[ $name == entry ]]; then files+=(lib/src/model.c lib/src/sample.c lib/src/prepare.c); fi
   if [[ $name == prepare ]]; then files+=(lib/src/prepare.c); fi
+  if [[ $name == scatter ]]; then
+    files+=(lib/src/scatter.c)
+    unwind=1
+  fi
   if [[ $name == halo ]]; then
-    files+=(lib/src/nfw.c lib/src/covariance.c lib/src/fit.c)
+    files+=(lib/src/nfw.c lib/src/covariance.c lib/src/fit.c lib/src/posterior.c)
     unwind=1
   fi
   log="build/proofs/$name.log"

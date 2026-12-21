@@ -44,7 +44,7 @@ enum
 /* TYPES ************************************************************************/
 
 /**
- * \brief Quadrature state valid only for the duration of preparation.
+ * \brief Quadrature state valid only for the duration of one response evaluation.
  */
 typedef struct
 {
@@ -72,6 +72,16 @@ typedef struct
      * \brief Critical density in units of 10^14 h solar masses per square Mpc.
      */
     double critical_density;
+
+    /**
+     * \brief One column for a direct response or all nodes for interpolation.
+     */
+    int slopes;
+
+    /**
+     * \brief Requested exterior slope for a direct evaluation.
+     */
+    double slope;
 } cmi_grid_t;
 
 #endif // BIGLUP_LABS_LIB_SRC_GRID_H

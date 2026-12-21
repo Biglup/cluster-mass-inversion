@@ -17,7 +17,7 @@ print(geometry["rho_critical"], shear["sigma_critical"])
 print(shear["w"], counts["w"], shear["fg"])
 ```
 
-Use the shear population's `fg` and the common `sigma_critical` for the profile's `fg` and `sigma`. The two values of `w` estimate Wg and Wmu. Their calibration intervals require independent uncertainties. Use the same normalization for the inversion and the [halo fit](halo.md).
+Use the shear population's `fg` and the common `sigma_critical` for the profile's `fg` and `sigma`. The two values of `w` estimate Wg and Wmu. Their calibration intervals require independent uncertainties. Use the same normalization for the inversion and the [halo fit](halo.md). For example, the weak synthetic fixture has lens redshift 0.21. Use `distances(0.21)["rho_critical"]` and the fixture's own `sigma` for its halo fit. The 0.225 example here illustrates the A2261 geometry.
 
 ```ts
 import { calibrate, distances } from '@biglup/cluster-mass-inversion';
@@ -32,14 +32,22 @@ Both bindings accept the matter fraction as the last argument of `distances` and
 Native callers include [cmi/cosmology.h](../lib/include/cmi/cosmology.h) or [cmi/cmi.h](../lib/include/cmi/cmi.h) and supply both cosmological inputs explicitly. Read the output only on `CMI_OK`.
 
 ```c
-cmi_distances_t geometry;
-cmi_calibration_t shear;
-const double sources[] = { 0.1, 0.8, 1.2 };
-const double weights[] = { 1., 4., 3. };
-int status = cmi_distances(0.225, 0.3089, &geometry);
-if (status == CMI_OK)
+#include <cmi/cmi.h>
+
+/** Check lens geometry and source calibration for three illustrative bins. */
+int
+main(void)
 {
-  status = cmi_calibrate(0.225, sources, weights, 3, 0.3089, 20000., &shear);
+  cmi_distances_t geometry;
+  cmi_calibration_t shear;
+  const double sources[] = { 0.1, 0.8, 1.2 };
+  const double weights[] = { 1., 4., 3. };
+  int status = cmi_distances(0.225, 0.3089, &geometry);
+  if (status == CMI_OK)
+  {
+    status = cmi_calibrate(0.225, sources, weights, 3, 0.3089, 20000., &shear);
+  }
+  return status == CMI_OK ? 0 : 1;
 }
 ```
 

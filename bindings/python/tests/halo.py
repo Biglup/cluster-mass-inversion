@@ -149,7 +149,8 @@ def _check_projection():
     np.testing.assert_allclose(nfw_kappa(edges, MASS, CONCENTRATION,
                                          rho_critical=GEOMETRY['rho_critical'], sigma_critical=70.),
                                model / 2)
-    for invalid in ([], [0], [-1], [1, 1], [1, .5], [np.nan], [[1]], [20], edges * u.Mpc):
+    for invalid in ([], [0], [-1], [1, 1], [1, .5], [np.nan], [[1]], [20],
+                    [True, 2.], [1., 2. * u.one], edges * u.Mpc):
         with np.testing.assert_raises(ValueError):
             nfw_kappa(invalid, MASS, CONCENTRATION, **GEOMETRY)
     for name in ('mass_200c', 'concentration_200c', 'rho_critical', 'sigma_critical'):

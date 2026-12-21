@@ -14,13 +14,15 @@
 
 ## What can you measure?
 
-How much does a measurement of galaxy escape velocities change a cluster mass estimate? Fit the same calibrated radial profile twice, once with lensing alone and once with the velocity measurements included. Compare the estimated convergence, enclosed mass and uncertainty in each bin.
+How much does a measurement of galaxy escape velocities change a cluster mass estimate? Fit the same calibrated radial profile twice, once with lensing alone and once with the velocity measurements included. Compare convergence and projected mass in each bin. With dynamics enabled, you can also inspect spherical mass on a separate radial grid.
 
 ![Eleven synthetic bins. Joint and lensing-only estimates overlap closely and depart from the known input in several bins. Posterior spread decreases by 14 percent in the outermost bin.](docs/figures/profile.svg)
 
-This [synthetic example](testdata/README.md) is deliberately noisy. The fractional profile error falls from **0.3431 to 0.3343**. Posterior spread decreases in nine bins and increases in two. The upper panel offsets the two sets of markers slightly for legibility. Both fits use identical radii. The lower panel shows 100 × (1 − σ joint / σ lensing). [Regenerate the chart](examples/profile_figure.py) with the installed Python binding.
+In this [synthetic example](testdata/README.md), the fractional convergence error falls from **0.3431 to 0.3343**. The upper panel offsets the markers for legibility. Both fits use identical radii. The lower panel shows the percent decrease in posterior standard deviation, 100 × (1 − σ joint / σ lensing). Spread decreases in eight bins and increases in three. In the last bin a **14.0% decrease in σ** corresponds to a **16.2% increase in 1/σ**. [Regenerate the chart](examples/profile_figure.py) with the installed Python binding.
 
-**Research preview.** The library independently implements selected methods in [Umetsu, Pizzardo, Diaferio and Geller (2025)](https://arxiv.org/abs/2505.04694). The authors' IllustrisTNG and Abell 2261 results remain unreplicated here. No endorsement is implied.
+**Check the mass profile.** The joint fit includes velocity measurements and requires positive enclosed mass and potential depth at each velocity radius. To isolate the effect of those measurements, use the [control with the same positivity checks](docs/architecture.md#model-options). Enclosed mass still decreases between some adjacent velocity sites in 3,821 of 4,000 joint draws for this profile and 2,302 of 4,000 for the four-channel example. Inspect [signed shell masses](docs/architecture.md#spherical-diagnostics) before interpreting a reconstruction as a physical model.
+
+**Research preview.** This independent implementation of the radial CLUMI+ method follows [Umetsu, Pizzardo, Diaferio and Geller (2025)](https://doi.org/10.3847/1538-4357/aded91) and uses covariance prescriptions from [Umetsu et al. (2016)](https://doi.org/10.3847/0004-637X/821/2/116). The original IllustrisTNG and Abell 2261 results remain [unreplicated here](docs/reference-data.md). No endorsement is implied.
 
 ## How it works
 
@@ -37,7 +39,7 @@ flowchart LR
 
 Python and TypeScript call the same C functions. Input consists of calibrated aperture masses, reduced tangential shear, magnification counts and projected escape amplitudes with independent errors. The current format requires a velocity channel even for the lensing-only comparison. FITS support covers the project's LENSPROF 1 tables. Image reduction, source selection and two-dimensional sky mapping are separate tasks.
 
-A [spherical NFW fit](docs/halo.md) estimates mass and concentration from the reconstructed convergence. Supply the critical densities and two additional covariance matrices for large-scale structure and intrinsic scatter. C, Python and browser WebAssembly use the same bounded C11 solver.
+A [spherical NFW fit](docs/halo.md) estimates mass and concentration from the reconstructed convergence. Choose a conditional least-squares estimate or marginalized posterior intervals under log-uniform priors. Both hold the covariance fixed. Supply critical densities and two covariance matrices for large-scale structure and intrinsic scatter, or [compute the matrices](docs/scatter.md) from convergence power spectra and an explicit scatter model.
 
 ## Quick start
 
@@ -84,9 +86,11 @@ from cmi import fit, load
 
 profile = load("testdata/weak.json")
 lens = fit(profile, velocities=False)
-joint = fit(profile, keep_draws=True)
+joint = fit(profile, keep_draws=True, mass_radii=[1., 2., 3.])
 print(lens["sigma"] / joint["sigma"])
 print(joint["rhat"], joint["bulk_ess"])
+print(joint["velocity_diagnostics"]["any_drop_fraction"])
+print(joint["mass_bands"]["quantiles"])
 ```
 
 A ratio above one means the posterior standard deviation decreased in that bin. Check bias and convergence separately.
@@ -109,7 +113,7 @@ Run inference in a Web Worker to keep a browser interface responsive.
 
 ## C interface
 
-Include [cmi/cmi.h](lib/include/cmi/cmi.h), use `find_package(cmi CONFIG REQUIRED)` and link `cmi::cmi`. The [binding umbrella](lib/include/cmi/simple/simple.h) remains available. All lengths count doubles. Buffers are caller-owned and must be disjoint.
+Include [cmi/cmi.h](lib/include/cmi/cmi.h), use `find_package(cmi CONFIG REQUIRED)` and link `cmi::cmi`. The [binding umbrella](lib/include/cmi/simple/simple.h) remains available. Array capacities count doubles. [Regenerate prepared buffers](docs/architecture.md#simple-c-interface) from compact input on upgrade. Buffers are caller-owned and must be disjoint.
 
 | Header | Responsibility |
 | --- | --- |
@@ -117,6 +121,7 @@ Include [cmi/cmi.h](lib/include/cmi/cmi.h), use `find_package(cmi CONFIG REQUIRE
 | [halo.h](lib/include/cmi/halo.h) | Evaluate spherical and projected NFW profiles, combine covariance terms and fit a halo |
 | [prepare.h](lib/include/cmi/simple/prepare.h) | Validate a compact profile and precompute spherical mass and potential responses in place |
 | [predict.h](lib/include/cmi/simple/predict.h) | Predict all observables for one parameter vector |
+| [spherical.h](lib/include/cmi/simple/spherical.h) | Evaluate signed enclosed and shell masses on independent radii |
 | [sample.h](lib/include/cmi/simple/sample.h) | Produce 1,000 retained rows from one seeded chain |
 | [error.h](lib/include/cmi/error.h) · [flags.h](lib/include/cmi/simple/flags.h) · [limits.h](lib/include/cmi/simple/limits.h) | Status codes, model options and storage bounds |
 
@@ -126,15 +131,15 @@ Include [cmi/cmi.h](lib/include/cmi/cmi.h), use `find_package(cmi CONFIG REQUIRE
 | --- | --- |
 | [C and CMake](scripts/native.sh) | GCC and Clang, standalone installed consumer, analytical mass and potential checks, ASan, UBSan and Valgrind |
 | [Static analysis](.github/workflows/static-code-analysis.yml) | Header isolation, Doxygen, formatting, Cppcheck and a dedicated [MISRA C:2012 scan](MISRA.md) |
-| [CBMC](proofs/cbmc) | Five bounded contracts covering inversion and halo input guards, layout arithmetic and sampler indices |
+| [CBMC](proofs/cbmc) | Six bounded contracts covering inversion, scatter and halo input guards, layout arithmetic and sampler indices |
 | [Fuzzing](fuzz/profile.c) | A bounded smoke test for mutated profile fields and prediction parameters |
 | [Packaging](.github/workflows/release.yml) | Installable Python and npm archives, examples, numerical conformance and SHA-256 checksums |
 
 ## Documentation
 
-- [Physical units, data layout and velocity errors](docs/architecture.md)
+- [Equation coverage](docs/architecture.md#equation-coverage) and [physical units, data layout and velocity errors](docs/architecture.md)
 - [Distances and source calibration](docs/cosmology.md) and [annular integration choices](docs/annuli.md)
-- [Spherical NFW profiles, covariance and fits in C, Python and TypeScript](docs/halo.md)
+- [Spherical NFW profiles and fits](docs/halo.md) and [covariance from source spectra and intrinsic scatter](docs/scatter.md)
 - [Published A2261 apertures and missing inputs](docs/reference-data.md)
 - [Synthetic data and numerical tolerances](testdata/README.md)
 - [Binding conventions](bindings/README.md) and [release process](docs/releases.md)

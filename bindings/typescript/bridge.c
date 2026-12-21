@@ -21,12 +21,15 @@
 
 #include "bridge.h"
 #include <cmi/cmi.h>
+#include <stddef.h>
 
 /* STATIC VARIABLES *************************************************************/
 
+static double scatter[CMI_NFW_MAX_BINS + (4 * CMI_MAX_MULTIPOLES)];
 static double input[(CMI_MAX_PARAMETERS * CMI_MAX_PARAMETERS) + (2 * CMI_NFW_MAX_BINS * CMI_NFW_MAX_BINS)];
 static double output[CMI_KEEP * CMI_MAX_ROW];
 static double parameters[CMI_MAX_PARAMETERS];
+static double radii[CMI_MAX_RADII];
 static int    expanded_length;
 
 /* PUBLIC FUNCTIONS *************************************************************/
@@ -68,6 +71,18 @@ projected(int parameter_count, int flags)
   }
 
   return status;
+}
+
+double*
+radius_buffer(void)
+{
+  return radii;
+}
+
+int
+evaluate_spherical(int parameter_count, int size)
+{
+  return cmi_spherical_mass(input, expanded_length, parameters, parameter_count, radii, size, output, (2 * CMI_MAX_RADII) - 1);
 }
 
 int
@@ -117,6 +132,44 @@ calibrate(double lens, int count, double omega_m, double reference)
   }
 
   return status;
+}
+
+double*
+scatter_buffer(void)
+{
+  return scatter;
+}
+
+int
+lss_covariance(int bins, int samples, int inner_bins)
+{
+  int status = CMI_INVALID;
+
+  if ((bins > 0) && (bins <= CMI_NFW_MAX_BINS) && (samples >= 2) && (samples <= CMI_MAX_MULTIPOLES))
+  {
+    const double* inner = (inner_bins == 0) ? NULL : &scatter[bins + (2 * samples)];
+    const double* cross = (inner_bins == 0) ? NULL : &scatter[bins + (3 * samples)];
+
+    status = cmi_lss_covariance(
+      scatter,
+      bins,
+      &scatter[bins],
+      samples,
+      &scatter[bins + samples],
+      inner_bins,
+      inner,
+      cross,
+      output,
+      CMI_NFW_MAX_BINS * CMI_NFW_MAX_BINS);
+  }
+
+  return status;
+}
+
+int
+intrinsic_covariance(int bins, double fraction)
+{
+  return cmi_intrinsic_covariance(scatter, bins, fraction, output, CMI_NFW_MAX_BINS * CMI_NFW_MAX_BINS);
 }
 
 int
@@ -186,6 +239,59 @@ fit_nfw(int bins, double rho_critical, double sigma_critical)
       {
         output[8 + i]        = result.kappa[i];
         output[8 + bins + i] = result.whitened_residuals[i];
+      }
+    }
+  }
+
+  return status;
+}
+
+int
+nfw_posterior(int bins, double rho_critical, double sigma_critical, int grid_size)
+{
+  int status = CMI_INVALID;
+
+  if ((bins >= 3) && (bins <= CMI_NFW_MAX_BINS))
+  {
+    cmi_nfw_posterior_t result;
+    const int           offset = 22 + (6 * bins);
+
+    status = cmi_nfw_posterior(
+      input,
+      &input[bins],
+      bins,
+      rho_critical,
+      sigma_critical,
+      &input[2 * bins],
+      grid_size,
+      &output[offset],
+      (CMI_KEEP * CMI_MAX_ROW) - offset,
+      &result);
+
+    if (status == CMI_OK)
+    {
+      output[0] = result.log_normalization;
+      output[1] = result.effective_cells;
+      output[2] = result.peak_fraction;
+
+      for (int i = 0; i < 4; i++)
+      {
+        output[3 + i] = result.edge_probability[i];
+      }
+
+      for (int i = 0; i < 3; i++)
+      {
+        output[7 + i]  = result.mass_200c[i];
+        output[10 + i] = result.concentration_200c[i];
+        output[13 + i] = result.radius_200c[i];
+        output[16 + i] = result.mass_500c[i];
+        output[19 + i] = result.radius_500c[i];
+
+        for (int j = 0; j < bins; j++)
+        {
+          output[22 + (3 * j) + i]          = result.enclosed_mass[j][i];
+          output[22 + (3 * (bins + j)) + i] = result.projected_mass[j][i];
+        }
       }
     }
   }

@@ -29,12 +29,14 @@ export async function compare(input: Profile) {
 }
 ```
 
-Use the calibrated JSON object in `testdata/weak.json` to start. Supply finite, unit-consistent values and independent errors. Run inference in a Web Worker for a responsive browser interface. The asynchronous call performs synchronous CPU work after instantiation.
+Use the calibrated JSON object in `testdata/weak.json` to start. Supply finite, unit-consistent values and independent errors. Run inference in a Web Worker for a responsive browser interface. The asynchronous call performs synchronous CPU work after instantiation. Results are summaries. Use the Python binding for retained active parameter chains. Supply one-dimensional numeric vectors and pairs of [measurements and final errors in profile units](https://github.com/Biglup/cluster-mass-inversion/blob/main/docs/architecture.md#profile). Check the [coupled storage limit](https://github.com/Biglup/cluster-mass-inversion/blob/main/docs/architecture.md#simple-c-interface) as well as individual grid sizes.
 
 | Function | Result |
 | --- | --- |
 | `predict(profile, parameters, velocities = true, options = {})` | A copied Float64Array containing parameters, masses and predictions. Velocities default to enabled. |
+| `sphericalMass(profile, parameters, radii)` | Signed enclosed and adjacent shell masses for one prediction vector. |
 | `fit(profile, tick?, options?)` | Both estimates, with per-bin centers, standard deviations, intervals and basic split R-hat. |
+| `score(result, truth)` | A pair containing relative absolute profile error and fractional uncertainty. |
 | `velocityError(amplitude, error, includesProjection)` | A final standard error in km/s. |
 | `distances(z, omegaM?)` | Comoving and angular diameter distances in Mpc/h and critical volume density. |
 | `calibrate(lens, redshifts, weights, omegaM?, reference?)` | Source efficiency moments and critical surface density. |
@@ -57,6 +59,22 @@ console.log(velocityError(600, 50, false), velocityError(600, 130, true));
 ```
 
 The optional second argument of `fit` reports completed chains from 1 to 4 for lensing, then 5 to 8 for the joint fit. Use `fit(profile, undefined, options)` to skip the callback. Each `split` compares eight half-chains of 500 untransformed draws. `maxSplit` uses only active parameters. Python additionally computes rank-normalized and folded R-hat and bulk effective sample sizes.
+
+A constant half-chain in any sampled parameter causes the fit to reject. If the median absolute deviation vanishes, the reported location is the median. Use booleans for all switches, including the third argument of `predict`.
+
+## Check signed spherical masses
+
+Use `fit(profile, undefined, { massRadii: [2.5, 3, 4] })` to add `mass_bands` to the joint fit. Supply 1 to 1024 increasing radii in (1e-8, 20) Mpc/h. Bands use the actual exterior slope of each draw. The joint result always includes `velocity_diagnostics` from the stored masses at the velocity sites. Both summaries give the 16th, 50th and 84th percentiles by radius and the fractions of draws with negative masses or declining enclosed mass. Inspect `any_drop_fraction` for the whole grid and `drop_fraction` for individual shells.
+
+The [spherical diagnostics](https://github.com/Biglup/cluster-mass-inversion/blob/main/docs/architecture.md#spherical-diagnostics) flag masses and differences below -1e-9 in units of 10^14 solar masses/h. They leave the likelihood and signed values unchanged.
+
+## Compare fits on the same dynamical support
+
+The `lens` branch skips dynamical checks. The default `joint` branch requires positive enclosed mass and potential depth at each velocity radius and includes velocity residuals. To isolate the contribution of those residuals, compare the default joint fit with the `joint` result of `fit(profile, undefined, { physicalOnly: true })`. This control samples the same parameters and retains the positivity checks while omitting velocity residuals. It uses flags 17 for the fixed-calibration weak profile. Positivity at the measured radii does not guarantee increasing enclosed mass.
+
+Set `fixedDepletion: true` in the fit options to hold depletion at seven. The `joint.F` estimate has zero spread and a null split statistic, and is excluded from `parameters` and `maxSplit`. Both options affect only the joint branch. Prediction uses the supplied parameter vector.
+
+Use `score(joint, truth)` or `score(lens, truth)` with a finite nonnegative truth vector in disk and annulus order. Its sum must be positive. The two ratios divide the summed absolute error and summed nonnegative marginal standard deviations by that sum.
 
 ## Prepare errors and geometry
 
@@ -91,6 +109,9 @@ Both `lens` and `joint` always include `covariance`, the full K by K sample cova
 | `nfwKappa(edges, mass, concentration, geometry)` | A copied `Float64Array` of projected mean convergence for up to 8192 bins. |
 | `composeCovariance(result, { lss, intrinsic })` | A new `number[][]` containing the statistical convergence block plus both independent scatter terms for up to 64 bins. |
 | `fitNfw(result, edges, { ...geometry, lss, intrinsic })` | A conditional least-squares `NfwFit` for 3 to 64 bins. |
+| `nfwPosterior(result, edges, { ...geometry, lss, intrinsic, gridSize: 256 })` | Joint log-uniform posterior weights and marginalized intervals at fixed covariance. |
+| `lssCovariance(theta, ell, power, inner?)` | Cosmic noise covariance from angular edges in radians and supplied convergence spectra. |
+| `intrinsicCovariance(kappa, fraction)` | Diagonal intrinsic scatter covariance for a representative profile and fractional standard deviation. |
 
 Use physical radii and strictly increasing outer edges in Mpc/h. Mass is in 10^14 solar masses/h. The `NfwGeometry` fields are `rhoCritical` in 10^14 h² solar masses/Mpc³ and `sigmaCritical` in 10^14 h solar masses/Mpc².
 
@@ -99,3 +120,5 @@ For independent measurements, pass a `Convergence` object `{ kappa, covariance }
 Each matrix must be finite, symmetric and positive semidefinite. Both `lss` (large-scale structure) and `intrinsic` (halo scatter) must have K rows and K columns. Supply explicit zero matrices only when a contribution can be neglected or is already included. Fitting requires a positive definite total.
 
 The result gives `mass_200c` in [1, 100], `concentration_200c` in [0.1, 10], `radius_200c`, fitted `kappa` and total `covariance`. The squared norm of `whitened_residuals` is `chi2`. Diagnostics include nominal `dof` (K minus two), model `evaluations` and `active_bounds` for mass and concentration in that order. Values of -1, 0 and 1 mean lower bound, interior and upper bound respectively.
+
+Check [grid resolution and edge probabilities](https://github.com/Biglup/cluster-mass-inversion/blob/main/docs/halo.md#checking-grid-resolution) before quoting posterior intervals. The [scatter examples](https://github.com/Biglup/cluster-mass-inversion/blob/main/docs/scatter.md) describe the required spectral normalization and the limits of diagonal intrinsic scatter.

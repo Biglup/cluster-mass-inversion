@@ -20,6 +20,7 @@
 /* INCLUDES *********************************************************************/
 
 #include "grid.h"
+#include "model.h"
 #include "validation.h"
 #include <cmi/simple/prepare.h>
 
@@ -94,72 +95,120 @@ quadrature(cmi_grid_t* grid)
 }
 
 /**
- * \brief Evaluate the finite Abel primitive, with zero contribution inside the evaluation radius.
+ * \brief Evaluate r - t atan(r/t). For small r/t the series avoids cancellation of the leading term.
  */
 static double
-abel_primitive(double edge, double radius)
+abel_kernel(double radius, double distance)
 {
-  double integral = 0.0;
+  static const double SERIES_THRESHOLD = 0.1;
+  static const int    LAST_POWER       = 17;
+  double              kernel;
 
-  if (edge > radius)
+  if (radius < (SERIES_THRESHOLD * distance))
   {
-    const double distance = cmi_sqrt(cmi_square(edge) - cmi_square(radius));
+    const double ratio  = cmi_square(radius / distance);
+    double       series = 0.0;
 
-    integral = 0.5 *
-      ((radius * distance) - (cmi_square(distance) * cmi_atan2(radius, distance)) +
-       (cmi_square(radius) * cmi_atan2(distance, radius)));
+    for (int power = LAST_POWER; power >= 3; power -= 2)
+    {
+      series = (1.0 / (double)power) - (ratio * series);
+    }
+
+    kernel = radius * ratio * series;
+  }
+  else
+  {
+    kernel = radius - (distance * cmi_atan2(radius, distance));
   }
 
-  return integral;
+  return kernel;
 }
 
 /**
- * \brief Subtract the Abel correction from the continuous cylindrical mass of each interior bin.
- * Beyond the last edge the correction vanishes and the full annular area sets the boundary mass.
+ * \brief Equation 25 for a uniform disk. Factoring the square difference resolves radii near an edge.
+ */
+static double
+disk_mass(double edge, double radius)
+{
+  double mass = CMI_PI * cmi_square(edge);
+
+  if (edge > radius)
+  {
+    const double distance = cmi_sqrt((edge - radius) * (edge + radius));
+
+    mass = 2.0 * ((cmi_square(radius) * cmi_atan2(radius, distance)) - (distance * abel_kernel(radius, distance)));
+  }
+
+  return mass;
+}
+
+/**
+ * \brief Each constant annulus is the difference of two uniform disks.
  */
 static void
 interior_mass(const cmi_grid_t* grid, double radius, double* coefficients)
 {
-  double previous      = 0.0;
-  double inner_squared = 0.0;
+  double previous = 0.0;
 
   for (int bin = 0; bin < grid->bins; bin++)
   {
-    const double edge          = grid->edges[bin];
-    const double primitive     = abel_primitive(edge, radius);
-    const double outer_squared = cmi_square((edge < radius) ? edge : radius);
-    const double area          = CMI_PI * (outer_squared - inner_squared);
+    const double mass = disk_mass(grid->edges[bin], radius);
 
-    coefficients[bin] = (area - (4.0 * (primitive - previous))) * grid->critical_density;
-    previous          = primitive;
-    inner_squared     = outer_squared;
+    coefficients[bin] = (mass - previous) * grid->critical_density;
+    previous          = mass;
   }
 }
 
 /**
- * \brief Integrate the power-law Abel correction using distance = sqrt(R^2 - r^2) to remove the singularity.
+ * \brief Select the actual power law for a single column or a node of the preparation grid.
+ */
+static double
+exterior_slope(const cmi_grid_t* grid, int column)
+{
+  return (grid->slopes == 1) ? grid->slope : CMI_SLOPE_STEP * (double)column;
+}
+
+/**
+ * \brief Integrate in distance t = sqrt(R^2 - r^2). Each full span multiplies radius + t by nine.
+ * Ten spans reach the cutoff even at the lower radius limit of 1e-8 Mpc/h.
  */
 static void
 exterior_correction(const cmi_grid_t* grid, double radius, double boundary, double* coefficients)
 {
-  const double start = (boundary > radius) ? cmi_sqrt(cmi_square(boundary) - cmi_square(radius)) : 0.0;
-  const double span  = cmi_sqrt(cmi_square(CMI_CUTOFF_RADIUS) - cmi_square(radius)) - start;
+  static const int    MAX_SPANS      = 10;
+  static const double MAX_SPAN_RATIO = 8.0;
+  const double        end            = cmi_sqrt((CMI_CUTOFF_RADIUS - radius) * (CMI_CUTOFF_RADIUS + radius));
+  double              start          = (boundary > radius) ? cmi_sqrt((boundary - radius) * (boundary + radius)) : 0.0;
 
-  for (int slope = 0; slope < SLOPE_NODES; slope++)
+  for (int slope = 0; slope < grid->slopes; slope++)
   {
     coefficients[slope] = 0.0;
   }
 
-  for (int node = 0; node < QUADRATURE_ORDER; node++)
+  for (int segment = 0; segment < MAX_SPANS; segment++)
   {
-    const double distance  = start + (grid->nodes[node] * span);
-    const double weight    = (radius - (distance * cmi_atan2(radius, distance))) * grid->weights[node] * span / 2.0;
-    const double log_ratio = cmi_log(cmi_hypot(distance, radius) / boundary);
-
-    for (int slope = 0; slope < SLOPE_NODES; slope++)
+    if (start >= end)
     {
-      coefficients[slope] -= 4.0 * weight * cmi_exp(-CMI_SLOPE_STEP * (double)slope * log_ratio);
+      break;
     }
+
+    const double limit = start + (MAX_SPAN_RATIO * (radius + start));
+    const double stop  = (limit < end) ? limit : end;
+    const double span  = stop - start;
+
+    for (int node = 0; node < QUADRATURE_ORDER; node++)
+    {
+      const double distance  = start + (grid->nodes[node] * span);
+      const double weight    = abel_kernel(radius, distance) * grid->weights[node] * span / 2.0;
+      const double log_ratio = cmi_log(cmi_hypot(distance, radius) / boundary);
+
+      for (int slope = 0; slope < grid->slopes; slope++)
+      {
+        coefficients[slope] -= 4.0 * weight * cmi_exp(-exterior_slope(grid, slope) * log_ratio);
+      }
+    }
+
+    start = stop;
   }
 }
 
@@ -174,10 +223,10 @@ exterior_mass(const cmi_grid_t* grid, double radius, double* coefficients)
 
   exterior_correction(grid, radius, boundary, coefficients);
 
-  for (int slope = 0; slope < SLOPE_NODES; slope++)
+  for (int slope = 0; slope < grid->slopes; slope++)
   {
-    const double exponent = 2.0 - (CMI_SLOPE_STEP * (double)slope);
-    const double integral = (slope == SLOPE_INTERVALS) ? log_ratio : cmi_expm1(exponent * log_ratio) / exponent;
+    const double exponent = CMI_SLOPE_LIMIT - exterior_slope(grid, slope);
+    const double integral = (exponent == 0.0) ? log_ratio : cmi_expm1(exponent * log_ratio) / exponent;
 
     coefficients[slope] = (coefficients[slope] + (2.0 * CMI_PI * boundary * boundary * integral)) * grid->critical_density;
   }
@@ -200,10 +249,8 @@ spherical_mass(const cmi_grid_t* grid, double radius, double* coefficients)
 static void
 integrate_segment(const cmi_grid_t* grid, double inner, double outer, double* cumulative)
 {
-  static const double GRAVITY = 4.30091727003628e5;
-
   double    integral[MAX_RESPONSE_WIDTH] = { 0 };
-  const int width                        = grid->bins + SLOPE_NODES;
+  const int width                        = grid->bins + grid->slopes;
 
   for (int node = 0; node < QUADRATURE_ORDER; node++)
   {
@@ -222,7 +269,7 @@ integrate_segment(const cmi_grid_t* grid, double inner, double outer, double* cu
 
   for (int column = 0; column < width; column++)
   {
-    cumulative[column] += 2.0 * GRAVITY * integral[column];
+    cumulative[column] += 2.0 * CMI_GRAVITY * integral[column];
   }
 }
 
@@ -233,7 +280,7 @@ static void
 integrate(const cmi_grid_t* grid, const double* radii, int count, double* responses)
 {
   double    cumulative[MAX_RESPONSE_WIDTH] = { 0 };
-  const int width                          = grid->bins + SLOPE_NODES;
+  const int width                          = grid->bins + grid->slopes;
   int       edge                           = grid->bins - 1;
   double    outer                          = CMI_CUTOFF_RADIUS;
 
@@ -268,26 +315,37 @@ integrate(const cmi_grid_t* grid, const double* radii, int count, double* respon
 }
 
 /**
- * \brief Preserve velocity radii before overwriting their storage with response matrices.
+ * \brief Use the central disk column for radii. A negative sign distinguishes them from disk coefficients.
  */
 static int
 expand(double* buffer, const cmi_layout_t* layout)
 {
-  const int count     = (int)buffer[VELOCITY_COUNT];
-  double*   responses = &buffer[layout->offset];
-  double    radii[MAX_VELOCITIES];
+  const int  count     = (int)buffer[VELOCITY_COUNT];
+  double*    responses = &buffer[layout->offset];
+  double     radii[MAX_VELOCITIES];
+  cmi_grid_t grid = {
+    .edges            = &buffer[HEADER_SIZE],
+    .bins             = (int)buffer[BIN_COUNT],
+    .critical_density = buffer[CRITICAL_DENSITY],
+    .slopes           = SLOPE_NODES
+  };
 
   for (int index = 0; index < count; index++)
   {
     radii[index] = responses[index];
   }
 
-  cmi_grid_t grid = { .edges = &buffer[HEADER_SIZE], .bins = (int)buffer[BIN_COUNT], .critical_density = buffer[CRITICAL_DENSITY] };
-
   quadrature(&grid);
   integrate(&grid, radii, count, responses);
 
-  return cmi_finite_array(responses, layout->size - layout->offset) ? CMI_OK : CMI_NUMERIC;
+  const bool valid = cmi_finite_array(responses, layout->size - layout->offset);
+
+  for (int index = 0; index < count; index++)
+  {
+    responses[(count + index) * (grid.bins + grid.slopes)] = -radii[index];
+  }
+
+  return valid ? CMI_OK : CMI_NUMERIC;
 }
 
 /**
@@ -296,8 +354,6 @@ expand(double* buffer, const cmi_layout_t* layout)
 static int
 validate_profile(const double* buffer, int count, int capacity, cmi_layout_t* layout)
 {
-  static const double MIN_VELOCITY_RADIUS = 2.0;
-
   int status = CMI_INVALID;
 
   if (capacity < count)
@@ -310,7 +366,7 @@ validate_profile(const double* buffer, int count, int capacity, cmi_layout_t* la
     {
       status = CMI_CAPACITY;
     }
-    else if (cmi_body(buffer, layout) && cmi_radii(&buffer[layout->offset], (int)buffer[VELOCITY_COUNT], MIN_VELOCITY_RADIUS))
+    else if (cmi_body(buffer, layout) && cmi_radii(&buffer[layout->offset], (int)buffer[VELOCITY_COUNT], CMI_MIN_VELOCITY_RADIUS))
     {
       status = CMI_OK;
     }
@@ -325,6 +381,74 @@ validate_profile(const double* buffer, int count, int capacity, cmi_layout_t* la
   }
 
   return status;
+}
+
+/* INTERNAL FUNCTIONS ***********************************************************/
+
+bool
+cmi_read_radii(cmi_model_t* model)
+{
+  for (int index = 0; index < model->velocities; index++)
+  {
+    model->radii[index] = -model->mass[index * (model->bins + SLOPE_NODES)];
+  }
+
+  bool valid = cmi_radii(model->radii, model->velocities, CMI_MIN_VELOCITY_RADIUS);
+
+  if (valid)
+  {
+    for (int index = 0; index < model->velocities; index++)
+    {
+      model->disk[index] = disk_mass(model->edges[0], model->radii[index]) * model->critical_density;
+    }
+
+    valid = cmi_finite_array(model->disk, model->velocities);
+  }
+
+  return valid;
+}
+
+void
+cmi_direct_response(
+  const cmi_model_t* model,
+  const double*      parameters,
+  const double*      radii,
+  int                size,
+  bool               potential,
+  double*            output)
+{
+  cmi_grid_t grid = {
+    .edges            = model->edges,
+    .bins             = model->bins,
+    .critical_density = model->critical_density,
+    .slopes           = 1,
+    .slope            = parameters[model->bins + EXTERIOR_SLOPE]
+  };
+
+  quadrature(&grid);
+
+  for (int index = 0; index < size; index++)
+  {
+    double coefficients[2 * (MAX_BINS + 1)];
+
+    if (potential)
+    {
+      integrate(&grid, &radii[index], 1, coefficients);
+    }
+    else
+    {
+      spherical_mass(&grid, radii[index], coefficients);
+    }
+
+    double total = coefficients[model->bins] * parameters[model->bins + EXTERIOR_DENSITY];
+
+    for (int bin = 0; bin < model->bins; bin++)
+    {
+      total += coefficients[bin] * parameters[bin];
+    }
+
+    output[index] = total;
+  }
 }
 
 /* PUBLIC FUNCTIONS *************************************************************/

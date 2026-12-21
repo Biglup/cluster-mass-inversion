@@ -6,6 +6,9 @@
 
 /* INCLUDES ******************************************************************/
 
+import {
+  DRAWS_PER_CHAIN, MASS_TOLERANCE, SEEDS, TOTAL_DRAWS, massBands, sampleCovariance, summarize,
+} from './diagnostics.js';
 import { wasm } from './wasm.js';
 
 /* CONSTANTS *****************************************************************/
@@ -13,22 +16,18 @@ import { wasm } from './wasm.js';
 const VELOCITIES = 1;
 const FREE_CALIBRATION = 2;
 const EXACT_ANNULI = 4;
+const FIXED_DEPLETION = 8;
+const PHYSICAL_ONLY = 16;
 const MAX_BINS = 64;
 const MAX_PROJECTION_BINS = 8192;
 const NFW_DIAGNOSTICS = 8;
 const MAX_VELOCITIES = 32;
+const MAX_RADII = 1024;
 const CALIBRATION_PARAMETERS = 4;
 const DYNAMICAL_PARAMETERS = 3;
 const MAX_PARAMETERS = MAX_BINS + CALIBRATION_PARAMETERS + DYNAMICAL_PARAMETERS;
 const PROJECTION_SCATTER = 0.2;
-const SEEDS = [19321, 53239, 81929, 114283];
 const THINNING = 24;
-const DRAWS_PER_CHAIN = 1000;
-const TOTAL_DRAWS = SEEDS.length * DRAWS_PER_CHAIN;
-const SPLITS_PER_CHAIN = 2;
-const SPLIT_LENGTH = DRAWS_PER_CHAIN / SPLITS_PER_CHAIN;
-const SPLIT_COUNT = SEEDS.length * SPLITS_PER_CHAIN;
-const BIWEIGHT_TUNING = 6;
 const PROFILE_FIELDS = [
   'aperture',
   'shear',
@@ -69,20 +68,36 @@ export interface AnnularOptions {
   exactAnnuli?: boolean;
 }
 
+/** Optional restrictions on the dynamical fit. The lensing branch is unchanged. */
+export interface FitOptions extends AnnularOptions {
+  /** Keep dynamical positivity checks while omitting velocity residuals. */
+  physicalOnly?: boolean;
+  /** Hold the depletion factor at seven. */
+  fixedDepletion?: boolean;
+  /** Request signed mass bands on an independent grid in Mpc/h. */
+  massRadii?: number[] | Float64Array;
+}
+
 /** Buffers and calls exported by one instance of the WebAssembly bridge. */
 interface Core {
   memory: WebAssembly.Memory;
   input_buffer(): number;
   distances(z: number, omegaM: number): number;
   calibrate(lens: number, count: number, omegaM: number, reference: number): number;
+  scatter_buffer(): number;
+  lss_covariance(bins: number, samples: number, innerBins: number): number;
+  intrinsic_covariance(bins: number, fraction: number): number;
   nfw_profile(radius: number, mass: number, concentration: number, rho: number): number;
   nfw_kappa(bins: number, mass: number, concentration: number, rho: number, sigma: number): number;
   compose_covariance(parameters: number, bins: number): number;
   fit_nfw(bins: number, rho: number, sigma: number): number;
+  nfw_posterior(bins: number, rho: number, sigma: number, gridSize: number): number;
   draw_buffer(): number;
   parameter_buffer(): number;
   prepare(length: number): number;
   projected(count: number, flags: number): number;
+  radius_buffer(): number;
+  evaluate_spherical(count: number, size: number): number;
   solve(flags: number, seed: number, stream: number, thin: number): number;
 }
 
@@ -92,6 +107,7 @@ interface Prepared {
   width: number;
   bins: number;
   velocities: number;
+  velocityRadii: number[];
   parameters: number;
 }
 
@@ -104,6 +120,25 @@ export interface Estimate {
   split: number | null;
 }
 
+/** Signed enclosed and adjacent shell masses in 10^14 solar masses/h. */
+export interface SphericalMass {
+  radii: number[];
+  mass: number[];
+  shell_mass: number[];
+  negative_mass: boolean[];
+  drop: boolean[];
+}
+
+/** Marginal 16th, 50th and 84th percentiles and fractions of affected joint draws. */
+export interface MassBands {
+  radii: number[];
+  quantiles: [number, number, number][];
+  negative_fraction: number[];
+  drop_fraction: number[];
+  any_negative_fraction: number;
+  any_drop_fraction: number;
+}
+
 /** Posterior summaries for one choice of likelihood channels. */
 export interface Fit {
   density: Estimate[];
@@ -111,6 +146,8 @@ export interface Fit {
   covariance?: number[][];
   mass: Estimate[];
   sphere: Estimate[] | null;
+  velocity_diagnostics?: MassBands | null;
+  mass_bands?: MassBands | null;
   parameters: number;
   maxSplit: number;
   F: Estimate | null;
@@ -158,6 +195,28 @@ export interface NfwFit {
   evaluations: number;
 }
 
+/** Weighted 16th, 50th and 84th percentiles of one halo quantity. */
+export type NfwInterval = [number, number, number];
+
+/** Marginal intervals, pointwise mass bands and joint probabilities on a log-uniform grid. */
+export interface NfwPosterior {
+  mass_200c: NfwInterval;
+  concentration_200c: NfwInterval;
+  radius_200c: NfwInterval;
+  mass_500c: NfwInterval;
+  radius_500c: NfwInterval;
+  enclosed_mass: NfwInterval[];
+  projected_mass: NfwInterval[];
+  covariance: number[][];
+  /** Flattened mass by concentration matrix in row-major order. */
+  weights: Float64Array;
+  grid_size: number;
+  log_normalization: number;
+  effective_cells: number;
+  peak_fraction: number;
+  edge_probability: number[];
+}
+
 /** Both distances are in Mpc/h. Critical density is in 1e14 h^2 solar masses per cubic Mpc. */
 export interface Distances {
   comoving: number;
@@ -189,6 +248,7 @@ function checkFields(profile: Profile): void {
     PROFILE_FIELDS.some((key) => !Object.prototype.hasOwnProperty.call(profile, key)) ||
     Object.keys(profile).some((key) => !PROFILE_FIELDS.includes(key) && key !== 'fixed') ||
     !['synthetic', 'observed'].includes(profile.kind) ||
+    typeof profile.source !== 'string' ||
     !profile.source.trim() ||
     (profile.fixed !== undefined && typeof profile.fixed !== 'boolean')
   ) {
@@ -198,6 +258,9 @@ function checkFields(profile: Profile): void {
 
 /** Match the two weak channels to the annuli outside the aperture measurements. */
 function checkDimensions(profile: Profile): void {
+  const channels = [profile.calibration, profile.aperture, profile.shear, profile.counts, profile.amplitude];
+  if (!channels.every(Array.isArray)) throw new TypeError('Expected arrays of pairs');
+
   const bins = profile.edges.length;
   const velocities = profile.velocity_radii.length;
   const weakAnnuli = bins - profile.aperture.length - 1;
@@ -230,30 +293,44 @@ function encode(profile: Profile): number[] {
     profile.velocity_radii.length,
     profile.sigma,
     profile.fg,
-    ...profile.edges,
+    ...vector(profile.edges, MAX_BINS),
     ...profile.calibration.flat(),
     ...rows.map(([value]) => value),
     ...rows.map(([, error]) => error),
-    ...profile.velocity_radii,
+    ...vector(profile.velocity_radii, MAX_VELOCITIES),
   ];
 
   if (!data.every(Number.isFinite)) throw new RangeError('Invalid profile numbers');
   return data;
 }
 
-/** Combine calibration and annular options before selecting likelihood channels. */
-function modelFlags(profile: Profile, options: AnnularOptions): number {
+/** Enable a model flag only for an explicit boolean true. */
+function optionFlag(value: boolean | undefined, flag: number): number {
+  if (value !== undefined && typeof value !== 'boolean') {
+    throw new TypeError('Expected boolean model options');
+  }
+  return value ? flag : 0;
+}
+
+/** Apply the annular convention to both branches and the dynamical controls only to joint fits. */
+function modelFlags(profile: Profile, options: FitOptions, sampling = false): { lens: number; joint: number } {
+  const keys = sampling ? ['exactAnnuli', 'physicalOnly', 'fixedDepletion', 'massRadii'] : ['exactAnnuli'];
   if (
     !options ||
     typeof options !== 'object' ||
     Array.isArray(options) ||
-    Object.keys(options).some((key) => key !== 'exactAnnuli') ||
-    (options.exactAnnuli !== undefined && typeof options.exactAnnuli !== 'boolean')
+    Object.getOwnPropertyNames(options).some((key) => !keys.includes(key))
   ) {
-    throw new TypeError('Expected a boolean exactAnnuli option');
+    throw new TypeError('Invalid model options');
   }
 
-  return (profile.fixed ? 0 : FREE_CALIBRATION) | (options.exactAnnuli ? EXACT_ANNULI : 0);
+  const lens = (profile.fixed ? 0 : FREE_CALIBRATION) | optionFlag(options.exactAnnuli, EXACT_ANNULI);
+  let joint = lens | VELOCITIES;
+  if (sampling) {
+    joint |= optionFlag(options.physicalOnly, PHYSICAL_ONLY);
+    joint |= optionFlag(options.fixedDepletion, FIXED_DEPLETION);
+  }
+  return { lens, joint };
 }
 
 /** Instantiate the C library with independent input and output buffers. */
@@ -291,78 +368,8 @@ async function prepare(profile: Profile): Promise<Prepared> {
   const observations = apertures + 2 * (bins - apertures - 1) + velocities;
   const width = parameters + bins + velocities + observations;
 
-  return { lib, width, bins, velocities, parameters };
-}
-
-/** Interpolate between adjacent order statistics for an interior probability. */
-function quantile(sorted: Float64Array, probability: number): number {
-  const position = probability * (sorted.length - 1);
-  const lower = Math.floor(position);
-
-  return sorted[lower] + (position - lower) * (sorted[lower + 1] - sorted[lower]);
-}
-
-/** Estimate biweight location with unit scale for zero median absolute deviation. */
-function biweight(series: Float64Array, median: number): number {
-  const deviation = series.map((value) => Math.abs(value - median)).sort();
-  const scale = BIWEIGHT_TUNING * (quantile(deviation, 0.5) || 1);
-  let totalWeight = 0;
-  let offset = 0;
-
-  for (const value of series) {
-    const distance = (value - median) / scale;
-    const weight = Math.max(0, 1 - distance * distance) ** 2;
-
-    totalWeight += weight;
-    offset += weight * (value - median);
-  }
-
-  return median + offset / totalWeight;
-}
-
-/** Compute sample spread and the split statistic directly on unranked draws. */
-function dispersion(series: Float64Array) {
-  const means = new Float64Array(SPLIT_COUNT);
-  let average = 0;
-
-  for (let index = 0; index < series.length; index++) {
-    average += series[index] / series.length;
-    means[Math.floor(index / SPLIT_LENGTH)] += series[index] / SPLIT_LENGTH;
-  }
-
-  let total = 0;
-  let within = 0;
-  let between = 0;
-
-  for (let index = 0; index < series.length; index++) {
-    total += (series[index] - average) ** 2;
-    within += (series[index] - means[Math.floor(index / SPLIT_LENGTH)]) ** 2;
-  }
-
-  for (const mean of means) between += (mean - average) ** 2;
-
-  const withinVariance = within / (SPLIT_COUNT * (SPLIT_LENGTH - 1));
-  const betweenVariance = between / (SPLIT_COUNT - 1);
-  const split = within > 0
-    ? Math.sqrt((SPLIT_LENGTH - 1) / SPLIT_LENGTH + betweenVariance / withinVariance)
-    : null;
-
-  return { sd: Math.sqrt(total / (series.length - 1)), split };
-}
-
-/** Summarize a column while retaining chain order for the split calculation. */
-function summarize(draws: Float64Array, width: number, column: number): Estimate {
-  const series = Float64Array.from({ length: TOTAL_DRAWS }, (_, row) => draws[width * row + column]);
-  const sorted = series.slice().sort();
-  const { sd, split } = dispersion(series);
-
-  return {
-    center: biweight(series, quantile(sorted, 0.5)),
-    sd,
-    lo: quantile(sorted, 0.16),
-    hi: quantile(sorted, 0.84),
-    split,
-  };
+  const velocityRadii = input.slice(input.length - velocities);
+  return { lib, width, bins, velocities, parameters, velocityRadii };
 }
 
 /** Retain each chain before the next native call reuses the output buffer. */
@@ -385,7 +392,8 @@ function sample(input: Prepared, flags: number, tick: (done: number) => void): F
 /** Exclude fixed and inactive parameters from the convergence check. */
 function activeParameters(summary: Estimate[], input: Prepared, flags: number): Estimate[] {
   const calibration = input.bins + DYNAMICAL_PARAMETERS;
-  const active = summary.slice(0, flags & VELOCITIES ? calibration : input.bins);
+  const dynamicsEnd = flags & FIXED_DEPLETION ? calibration - 1 : calibration;
+  const active = summary.slice(0, flags & VELOCITIES ? dynamicsEnd : input.bins);
   if (flags & FREE_CALIBRATION) active.push(...summary.slice(calibration, input.parameters));
 
   for (const estimate of active) {
@@ -397,34 +405,47 @@ function activeParameters(summary: Estimate[], input: Prepared, flags: number): 
   return active;
 }
 
-/** Pool the retained chains and center each convergence column on its arithmetic mean. */
-function sampleCovariance(draws: Float64Array, width: number, bins: number): number[][] {
-  const means = new Float64Array(bins);
-  const covariance = Array.from({ length: bins }, () => Array<number>(bins).fill(0));
+/** Validate and copy independent radii before sampling or invoking callbacks. */
+function massGrid(radii: number[] | Float64Array): number[] {
+  const grid = vector(radii, MAX_RADII);
+  if (grid.some((r, i) => r <= (i ? grid[i - 1] : 1e-8) || r >= 20)) {
+    throw new RangeError('Invalid spherical mass radii');
+  }
+  return grid;
+}
 
-  for (let row = 0; row < draws.length; row += width) {
-    for (let i = 0; i < bins; i++) means[i] += draws[row + i] / TOTAL_DRAWS;
+/** Reuse one grid and native output view until the next evaluation. */
+function sphericalEvaluator(input: Prepared, radii: number[]) {
+  const { lib, parameters } = input;
+  const grid = new Float64Array(lib.memory.buffer, lib.radius_buffer(), radii.length);
+  const values = new Float64Array(lib.memory.buffer, lib.parameter_buffer(), parameters);
+  const output = new Float64Array(lib.memory.buffer, lib.draw_buffer(), 2 * radii.length - 1);
+  grid.set(radii);
+
+  return (row: number[] | Float64Array): Float64Array => {
+    if (row.length !== parameters) throw new RangeError('Invalid parameters');
+    values.set(row);
+    check(lib.evaluate_spherical(parameters, radii.length));
+    return output;
+  };
+}
+
+/** Use each retained exterior slope and preserve row order for adjacent shell diagnostics. */
+function derivedBands(input: Prepared, draws: Float64Array, radii: number[]): MassBands {
+  const evaluate = sphericalEvaluator(input, radii);
+  const mass = new Float64Array(TOTAL_DRAWS * radii.length);
+
+  for (let row = 0; row < TOTAL_DRAWS; row++) {
+    const start = row * input.width;
+    const output = evaluate(draws.subarray(start, start + input.parameters));
+    mass.set(output.subarray(0, radii.length), row * radii.length);
   }
 
-  for (let row = 0; row < draws.length; row += width) {
-    for (let i = 0; i < bins; i++) {
-      const delta = draws[row + i] - means[i];
-      for (let j = 0; j <= i; j++) covariance[i][j] += delta * (draws[row + j] - means[j]);
-    }
-  }
-
-  for (let i = 0; i < bins; i++) {
-    for (let j = 0; j <= i; j++) {
-      covariance[i][j] /= TOTAL_DRAWS - 1;
-      covariance[j][i] = covariance[i][j];
-    }
-  }
-
-  return covariance;
+  return massBands(radii, mass, radii.length, 0);
 }
 
 /** Select masses and predicted channels for one likelihood. */
-function run(input: Prepared, flags: number, tick: (done: number) => void): Fit {
+function run(input: Prepared, flags: number, tick: (done: number) => void, radii?: number[]): Fit {
   const { width, bins, velocities, parameters } = input;
   const draws = sample(input, flags, tick);
   const summary = Array.from({ length: width }, (_, column) => summarize(draws, width, column));
@@ -439,6 +460,8 @@ function run(input: Prepared, flags: number, tick: (done: number) => void): Fit 
     covariance: sampleCovariance(draws, width, bins),
     mass: summary.slice(parameters, sphericalStart),
     sphere: joint ? summary.slice(sphericalStart, channelStart) : null,
+    velocity_diagnostics: joint ? massBands(input.velocityRadii, draws, width, sphericalStart) : null,
+    mass_bands: joint && radii ? derivedBands(input, draws, radii) : null,
     parameters: active.length,
     maxSplit: Math.max(...active.map((estimate) => estimate.split as number)),
     F: joint ? summary[bins + DYNAMICAL_PARAMETERS - 1] : null,
@@ -524,6 +547,24 @@ async function prepareConvergence(result: Fit | Convergence, options: Covariance
   return { lib, observed, covariance };
 }
 
+/** Pack physical edges, reconstructed convergence and its fixed total covariance. */
+async function prepareHalo(result: Fit | Convergence, edges: number[], options: NfwGeometry & CovarianceOptions) {
+  const radii = vector(edges, MAX_BINS);
+  const bins = radii.length;
+  const { rhoCritical, sigmaCritical } = options;
+  if (bins < 3 || ![rhoCritical, sigmaCritical].every(Number.isFinite)) {
+    throw new RangeError('Invalid halo geometry');
+  }
+
+  const { lib, observed, covariance } = await prepareConvergence(result, options);
+  if (observed.length !== bins) throw new RangeError('Expected one measurement per bin');
+
+  const input = [...radii, ...observed, ...covariance.flat()];
+  new Float64Array(lib.memory.buffer, lib.input_buffer(), input.length).set(input);
+
+  return { lib, bins, rhoCritical, sigmaCritical, covariance };
+}
+
 /* PUBLIC FUNCTIONS **********************************************************/
 
 /** Evaluate flat matter and Lambda geometry at a redshift between 0 and 20000. */
@@ -588,28 +629,134 @@ export async function predict(
   velocities = true,
   options: AnnularOptions = {},
 ): Promise<Float64Array> {
-  const flags = modelFlags(profile, options) | (velocities ? VELOCITIES : 0);
+  if (typeof velocities !== 'boolean') throw new TypeError('Specify velocities as a boolean');
+  const { lens, joint } = modelFlags(profile, options);
   const { lib, width, parameters: count } = await prepare(profile);
-  if (parameters.length !== count || !parameters.every(Number.isFinite)) {
+  const values = vector(parameters, count);
+  if (values.length !== count) {
     throw new RangeError('Invalid parameters');
   }
 
-  new Float64Array(lib.memory.buffer, lib.parameter_buffer(), count).set(parameters);
-  check(lib.projected(count, flags));
+  new Float64Array(lib.memory.buffer, lib.parameter_buffer(), count).set(values);
+  check(lib.projected(count, velocities ? joint : lens));
 
   return new Float64Array(lib.memory.buffer, lib.draw_buffer(), width).slice();
+}
+
+/** Evaluate signed masses for a full prediction vector, flagging values below -1e-9. */
+export async function sphericalMass(
+  profile: Profile,
+  parameters: number[] | Float64Array,
+  radii: number[] | Float64Array,
+): Promise<SphericalMass> {
+  const grid = massGrid(radii);
+  const values = vector(parameters, MAX_PARAMETERS);
+  const input = await prepare(profile);
+  const output = sphericalEvaluator(input, grid)(values);
+  const mass = Array.from(output.subarray(0, grid.length));
+  const shell_mass = Array.from(output.subarray(grid.length));
+
+  return {
+    radii: grid, mass, shell_mass,
+    negative_mass: mass.map((value) => value < -MASS_TOLERANCE),
+    drop: shell_mass.map((value) => value < -MASS_TOLERANCE),
+  };
 }
 
 /** Fit both likelihoods with the same annular convention. Report each completed chain. */
 export async function fit(
   profile: Profile,
   tick: (done: number) => void = () => {},
-  options: AnnularOptions = {},
+  options: FitOptions = {},
 ): Promise<{ lens: Fit; joint: Fit }> {
-  const flags = modelFlags(profile, options);
+  const { lens, joint } = modelFlags(profile, options, true);
+  const radii = options.massRadii === undefined ? undefined : massGrid(options.massRadii);
   const input = await prepare(profile);
 
-  return { lens: run(input, flags, tick), joint: run(input, flags | VELOCITIES, tick) };
+  return { lens: run(input, lens, tick), joint: run(input, joint, tick, radii) };
+}
+
+/** Return relative absolute profile error and fractional uncertainty against independent truth (Eq. 40). */
+export function score(result: Fit, truth: number[] | Float64Array): Pair {
+  const reference = vector(truth, MAX_BINS);
+  if (!Array.isArray(result.density) || result.density.length !== reference.length) {
+    throw new RangeError('Expected matching convergence vectors');
+  }
+
+  let total = 0;
+  let error = 0;
+  let width = 0;
+  for (const [index, value] of reference.entries()) {
+    const { center, sd } = result.density[index];
+    if (value < 0 || !Number.isFinite(center) || !Number.isFinite(sd) || sd < 0) {
+      throw new RangeError('Invalid convergence or uncertainty');
+    }
+    total += value;
+    error += Math.abs(center - value);
+    width += sd;
+  }
+
+  if (total <= 0 || ![total, error / total, width / total].every(Number.isFinite)) {
+    throw new RangeError('Invalid truth total or profile score');
+  }
+  return [error / total, width / total];
+}
+
+/** Auto and signed cross spectra for a second population in the leading bins. */
+export interface InnerSpectrum {
+  innerBins: number;
+  innerPower: number[];
+  crossPower: number[];
+}
+
+/** Read a square convergence covariance from the current instance. */
+function scatterMatrix(lib: Core, bins: number): number[][] {
+  const output = new Float64Array(lib.memory.buffer, lib.draw_buffer(), bins * bins);
+  return Array.from({ length: bins }, (_, i) => Array.from(output.subarray(i * bins, (i + 1) * bins)));
+}
+
+/** Integrate far-background convergence spectra for outer angular edges in radians. */
+export async function lssCovariance(
+  theta: number[],
+  ell: number[],
+  power: number[],
+  inner?: InnerSpectrum,
+): Promise<number[][]> {
+  const angles = vector(theta, MAX_BINS);
+  const nodes = vector(ell, 8192);
+  const fields = [vector(power, nodes.length)];
+  let split = 0;
+
+  if (inner !== undefined) {
+    split = inner.innerBins;
+    if (!Number.isInteger(split) || split <= 0 || split >= angles.length) {
+      throw new RangeError('Expected two nonempty source populations');
+    }
+    fields.push(vector(inner.innerPower, nodes.length), vector(inner.crossPower, nodes.length));
+  }
+  if (fields.some((field) => field.length !== nodes.length)) {
+    throw new RangeError('Expected one power per multipole');
+  }
+
+  const input = [angles, nodes, ...fields].flat();
+  const lib = await instantiate();
+  new Float64Array(lib.memory.buffer, lib.scatter_buffer(), input.length).set(input);
+  check(lib.lss_covariance(angles.length, nodes.length, split));
+  return scatterMatrix(lib, angles.length);
+}
+
+/** Compute diagonal intrinsic covariance from representative convergence and fractional scatter. */
+export async function intrinsicCovariance(
+  kappa: number[] | Float64Array,
+  fraction: number,
+): Promise<number[][]> {
+  const profile = vector(kappa, MAX_BINS);
+  if (!Number.isFinite(fraction)) throw new RangeError('Expected finite fractional scatter');
+
+  const lib = await instantiate();
+  new Float64Array(lib.memory.buffer, lib.scatter_buffer(), profile.length).set(profile);
+  check(lib.intrinsic_covariance(profile.length, fraction));
+  return scatterMatrix(lib, profile.length);
 }
 
 /** Evaluate a spherical halo at a physical radius in Mpc/h with mass in 1e14 solar masses/h. */
@@ -665,18 +812,7 @@ export async function fitNfw(
   edges: number[],
   options: NfwGeometry & CovarianceOptions,
 ): Promise<NfwFit> {
-  const radii = vector(edges, MAX_BINS);
-  const bins = radii.length;
-  const { rhoCritical, sigmaCritical } = options;
-  if (bins < 3 || ![rhoCritical, sigmaCritical].every(Number.isFinite)) {
-    throw new RangeError('Invalid halo geometry');
-  }
-
-  const { lib, observed, covariance } = await prepareConvergence(result, options);
-  if (observed.length !== bins) throw new RangeError('Expected one measurement per bin');
-
-  const input = [...radii, ...observed, ...covariance.flat()];
-  new Float64Array(lib.memory.buffer, lib.input_buffer(), input.length).set(input);
+  const { lib, bins, rhoCritical, sigmaCritical, covariance } = await prepareHalo(result, edges, options);
   check(lib.fit_nfw(bins, rhoCritical, sigmaCritical));
 
   const output = new Float64Array(lib.memory.buffer, lib.draw_buffer(), NFW_DIAGNOSTICS + 2 * bins);
@@ -688,5 +824,41 @@ export async function fitNfw(
     kappa: output.slice(NFW_DIAGNOSTICS, NFW_DIAGNOSTICS + bins),
     whitened_residuals: output.slice(NFW_DIAGNOSTICS + bins),
     covariance,
+  };
+}
+
+/** Integrate the fixed-covariance likelihood over log mass and log concentration in fitNfw units. */
+export async function nfwPosterior(
+  result: Fit | Convergence,
+  edges: number[],
+  options: NfwGeometry & CovarianceOptions & { gridSize?: number },
+): Promise<NfwPosterior> {
+  const { gridSize = 256 } = options;
+  if (!Number.isInteger(gridSize) || gridSize < 32 || gridSize > 512) {
+    throw new RangeError('Expected an integer grid size from 32 through 512');
+  }
+
+  const { lib, bins, rhoCritical, sigmaCritical, covariance } = await prepareHalo(result, edges, options);
+  const status = lib.nfw_posterior(bins, rhoCritical, sigmaCritical, gridSize);
+  if (status === 4) throw new RangeError('Nonfinite NFW likelihood or unresolved posterior grid');
+  check(status);
+
+  const offset = 22 + 6 * bins;
+  const output = new Float64Array(lib.memory.buffer, lib.draw_buffer(), offset + gridSize ** 2);
+  const [log_normalization, effective_cells, peak_fraction] = output;
+
+  /** Read one interval from the packed parameter and mass summaries. */
+  function interval(index: number): NfwInterval {
+    const start = 7 + index * 3;
+    return [output[start], output[start + 1], output[start + 2]];
+  }
+
+  return {
+    mass_200c: interval(0), concentration_200c: interval(1), radius_200c: interval(2),
+    mass_500c: interval(3), radius_500c: interval(4),
+    enclosed_mass: Array.from({ length: bins }, (_, i) => interval(5 + i)),
+    projected_mass: Array.from({ length: bins }, (_, i) => interval(5 + bins + i)),
+    grid_size: gridSize, log_normalization, effective_cells, peak_fraction,
+    edge_probability: Array.from(output.subarray(3, 7)), weights: output.slice(offset), covariance,
   };
 }

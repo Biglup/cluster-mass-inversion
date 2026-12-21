@@ -51,6 +51,14 @@ int prepare(int input_length);
  */
 int projected(int parameter_count, int flags);
 /**
+ * \brief Address of the independent spherical mass grid in Mpc/h.
+ */
+double* radius_buffer(void);
+/**
+ * \brief Write signed enclosed masses followed by adjacent shell masses.
+ */
+int evaluate_spherical(int parameter_count, int size);
+/**
  * \brief Fill the output workspace with a single seeded chain.
  */
 int solve(int flags, uint32_t seed, int stream, int thin);
@@ -63,6 +71,19 @@ int distances(double z, double omega_m);
  * \brief Read count redshifts then count weights and write the calibration to the output.
  */
 int calibrate(double lens, int count, double omega_m, double reference);
+
+/**
+ * \brief Address of the angular edges and sampled power spectra.
+ */
+double* scatter_buffer(void);
+/**
+ * \brief Integrate one or two populations using the supplied leading bin count.
+ */
+int lss_covariance(int bins, int samples, int inner_bins);
+/**
+ * \brief Use representative convergence and fractional intrinsic scatter.
+ */
+int intrinsic_covariance(int bins, double fraction);
 
 /**
  * \brief Write density, enclosed mass, overdensity radius and scale radius.
@@ -80,6 +101,10 @@ int compose_covariance(int parameter_count, int bins);
  * \brief Read edges, convergence and total covariance and write diagnostics and both model vectors.
  */
 int fit_nfw(int bins, double rho_critical, double sigma_critical);
+/**
+ * \brief Read the fit inputs and write marginal intervals followed by joint cell probabilities.
+ */
+int nfw_posterior(int bins, double rho_critical, double sigma_critical, int grid_size);
 
 #ifdef __cplusplus
 }
