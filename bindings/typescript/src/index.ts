@@ -18,6 +18,8 @@ const FREE_CALIBRATION = 2;
 const EXACT_ANNULI = 4;
 const FIXED_DEPLETION = 8;
 const PHYSICAL_ONLY = 16;
+const ORDER_OUTER = 32;
+const ORDER_GLOBAL = 64;
 const MAX_BINS = 64;
 const MAX_PROJECTION_BINS = 8192;
 const NFW_DIAGNOSTICS = 8;
@@ -72,6 +74,8 @@ export interface AnnularOptions {
 export interface FitOptions extends AnnularOptions {
   /** Keep dynamical positivity checks while omitting velocity residuals. */
   physicalOnly?: boolean;
+  /** Experimental joint prior on jumps above 2 Mpc/h or at every edge. Defaults to none. */
+  ordering?: 'none' | 'outer' | 'global';
   /** Hold the depletion factor at seven. */
   fixedDepletion?: boolean;
   /** Request signed mass bands on an independent grid in Mpc/h. */
@@ -314,7 +318,7 @@ function optionFlag(value: boolean | undefined, flag: number): number {
 
 /** Apply the annular convention to both branches and the dynamical controls only to joint fits. */
 function modelFlags(profile: Profile, options: FitOptions, sampling = false): { lens: number; joint: number } {
-  const keys = sampling ? ['exactAnnuli', 'physicalOnly', 'fixedDepletion', 'massRadii'] : ['exactAnnuli'];
+  const keys = sampling ? ['exactAnnuli', 'physicalOnly', 'fixedDepletion', 'massRadii', 'ordering'] : ['exactAnnuli'];
   if (
     !options ||
     typeof options !== 'object' ||
@@ -329,6 +333,10 @@ function modelFlags(profile: Profile, options: FitOptions, sampling = false): { 
   if (sampling) {
     joint |= optionFlag(options.physicalOnly, PHYSICAL_ONLY);
     joint |= optionFlag(options.fixedDepletion, FIXED_DEPLETION);
+    const { ordering } = options;
+    if (ordering === 'outer') joint |= ORDER_OUTER;
+    else if (ordering === 'global') joint |= ORDER_GLOBAL;
+    else if (ordering !== undefined && ordering !== 'none') throw new TypeError('Invalid ordering prior');
   }
   return { lens, joint };
 }

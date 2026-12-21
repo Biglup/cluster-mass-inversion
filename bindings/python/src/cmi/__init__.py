@@ -249,11 +249,14 @@ def velocity_error(amplitude, error, *, includes_projection):
 
 
 def fit(profile, *, velocities=True, keep_draws=False, exact_annuli=False,
-        physical_only=False, fixed_depletion=False, mass_radii=None):
+        physical_only=False, fixed_depletion=False, mass_radii=None, ordering='none'):
     """Fit a profile with final errors and optional exact annular lensing integrals.
 
     With dynamics enabled, physical_only retains positivity checks but omits
     velocity residuals. fixed_depletion holds the depletion factor at seven.
+    Experimental ordering='outer' forbids rising convergence at edges above
+    2 Mpc/h, 'global' at every edge. Both require velocities. The default
+    'none' leaves the original independent priors in place.
     velocity_diagnostics summarizes the sampled masses. Optional mass_radii
     in Mpc/h request separate signed mass_bands at the actual exterior slopes.
     """
@@ -265,6 +268,13 @@ def fit(profile, *, velocities=True, keep_draws=False, exact_annuli=False,
     packed = prepare(profile)
     bins, _, velocity_count = core.dimensions(packed)
     flags = _flags(profile, velocities, exact_annuli, physical_only, fixed_depletion)
+    priors = {'none': 0, 'outer': lib.CMI_ORDER_OUTER, 'global': lib.CMI_ORDER_GLOBAL}
+    if not isinstance(ordering, str) or ordering not in priors:
+        raise ValueError('Expected ordering none, outer or global')
+    if not velocities and ordering != 'none':
+        raise ValueError('Ordered joint priors require velocities')
+    flags |= priors[ordering]
+
     if mass_radii is not None:
         if not velocities:
             raise ValueError('Spherical bands require velocities')

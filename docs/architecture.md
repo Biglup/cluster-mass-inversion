@@ -108,6 +108,12 @@ Combine the [option bits](../lib/include/cmi/simple/flags.h) with bitwise OR as 
 
 Use `CMI_VELOCITIES | CMI_PHYSICAL_ONLY` as a control for `CMI_VELOCITIES`. Both require positive mass and depth at all velocity sites and sample the exterior parameters. Only the latter includes the amplitude residuals. Depletion has no likelihood constraint in the control. Add `CMI_FIXED_DEPLETION` to either dynamical fit to hold it at seven. Keep all other options identical in a comparison. These two sampling modifiers alone do not enable dynamics in C. Neither changes a supplied prediction vector. Python rejects either modifier with `velocities=False`. In TypeScript the modifiers apply to the `joint` branch only.
 
+### Experimental ordering priors
+
+Pass `ordering='outer'` or `ordering='global'` to Python's `fit`, or pass `{ ordering: 'outer' }` or `{ ordering: 'global' }` as the third argument in TypeScript. The default is `'none'`. In C, combine exactly one of `CMI_ORDER_OUTER` and `CMI_ORDER_GLOBAL` with `CMI_VELOCITIES` to opt in at sampling time. Prediction accepts neither flag. TypeScript leaves the lensing-only fit unchanged.
+
+The sampler rejects upward jumps in projected convergence at physical bin edges strictly above 2 Mpc/h (outer) or at all edges (global), including the join to the exterior amplitude. Equal values are allowed. This support restriction is independent of the requested output radii. It changes the prior and can narrow marginal intervals or bias profiles with substructure. Check recovery and coverage on independent mocks before scientific use. These are experimental sensitivity tests, with no claim that the authors of CLUMI+ used these priors.
+
 [Annular integration](annuli.md) changes both the lensing mass at the edges and the mean convergence within each ring. The default follows the discrete Appendix A estimator. The alternative integrates a piecewise constant density. Dynamics use the continuous cylinder in either mode. The default lensing boundary can therefore differ from the dynamical one. A change of lensing likelihood can change the fitted dynamical parameters even when the response matrices stay fixed.
 
 ## Scientific assumptions

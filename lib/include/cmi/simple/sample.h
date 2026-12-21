@@ -37,7 +37,10 @@ extern "C" {
  * \brief Draw one deterministic Metropolis chain from a prepared profile.
  * \param[in] input Read-only expanded profile produced by cmi_prepare.
  * \param[in] length Expanded length in doubles.
- * \param[in] flags Bitwise combination of options from flags.h.
+ * \param[in] flags Bitwise combination of options from flags.h. CMI_ORDER_OUTER and
+ * CMI_ORDER_GLOBAL are mutually exclusive, require CMI_VELOCITIES and apply only to
+ * sampling. Both compare the final annulus with the exterior amplitude if its edge
+ * is in the selected range. Omitting both preserves the original prior.
  * \param[in] seed Nonzero simulation seed. Use a distinct seed per chain.
  * \param[in] stream Initialization index from zero through three.
  * \param[in] thin Sweeps per retained draw, from one through 128. Warmup takes 300 times thin sweeps.

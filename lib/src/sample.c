@@ -42,6 +42,52 @@ typedef struct
 /* STATIC FUNCTIONS *************************************************************/
 
 /**
+ * \brief Check the optional joint prior and return the remaining forward model bits.
+ */
+static int
+prediction_flags(int flags)
+{
+  int result = -1;
+
+  if ((flags >= 0) && (flags < (CMI_ORDER_OUTER + CMI_ORDER_GLOBAL)))
+  {
+    if ((flags < CMI_ORDER_OUTER) || enabled(flags, CMI_VELOCITIES))
+    {
+      result = flags % CMI_ORDER_OUTER;
+    }
+  }
+
+  return result;
+}
+
+/**
+ * \brief Test the actual bin edges, including the jump to the exterior power law.
+ * Posterior support is independent of the requested output grid.
+ */
+static bool
+ordered_convergence(const cmi_model_t* model, const double* parameters, int flags)
+{
+  static const double INFALL_RADIUS = 2.0;
+  bool                valid         = true;
+
+  if (flags >= CMI_ORDER_OUTER)
+  {
+    const double lower = enabled(flags, CMI_ORDER_GLOBAL) ? 0.0 : INFALL_RADIUS;
+
+    for (int bin = 0; bin < model->bins; bin++)
+    {
+      if ((model->edges[bin] > lower) && (parameters[bin + 1] > parameters[bin]))
+      {
+        valid = false;
+        break;
+      }
+    }
+  }
+
+  return valid;
+}
+
+/**
  * \brief Return negative half chi-square, or negative infinity for an inadmissible state.
  */
 static double
@@ -49,7 +95,7 @@ likelihood(const cmi_model_t* model, const double* parameters, int flags, double
 {
   double result = -CMI_INFINITY;
 
-  if (cmi_evaluate(model, parameters, flags, row))
+  if (ordered_convergence(model, parameters, flags) && cmi_evaluate(model, parameters, flags, row))
   {
     double        chi_squared    = 0.0;
     const double* predicted      = &row[model->width - model->observations];
@@ -398,7 +444,9 @@ cmi_sample(const double* input, int length, int flags, uint32_t seed, int stream
   int         status       = CMI_INVALID;
   const bool  valid_stream = (stream >= 0) && (stream < STREAM_COUNT) && (seed != 0U);
 
-  if ((rows != NULL) && valid_stream && (thin >= 1) && (thin <= MAX_THIN) && cmi_read_model(&model, input, length, flags))
+  if (
+    (rows != NULL) && valid_stream && (thin >= 1) && (thin <= MAX_THIN) &&
+    cmi_read_model(&model, input, length, prediction_flags(flags)))
   {
     status = CMI_CAPACITY;
 

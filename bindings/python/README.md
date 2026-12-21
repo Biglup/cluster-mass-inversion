@@ -39,7 +39,7 @@ With `keep_draws=True`, the shape is (4, 1000, P) for P active columns in `names
 | `prepare(profile)` | Validate dimensions and precompute the response matrices. |
 | `predict(profile, parameters, *, velocities=True, exact_annuli=False)` | Evaluate one point. See the runnable [two-bin example](examples/predict.py). |
 | `spherical_mass(profile, parameters, radii)` | Evaluate signed enclosed and adjacent shell masses for one prediction vector. |
-| `fit(profile, *, velocities=True, keep_draws=False, exact_annuli=False, physical_only=False, fixed_depletion=False, mass_radii=None)` | Estimate parameters, covariance, projected masses and optional dynamical masses. |
+| `fit(profile, *, velocities=True, keep_draws=False, exact_annuli=False, physical_only=False, fixed_depletion=False, mass_radii=None, ordering='none')` | Estimate parameters, covariance, projected masses and optional dynamical masses. |
 | `score(result, truth)` | Evaluate relative absolute profile error and fractional uncertainty against a known truth vector. |
 | `velocity_error(amplitude, error, *, includes_projection)` | Return one final standard error in km/s. |
 
@@ -48,6 +48,8 @@ Only calibrated radial profiles with independent measurement errors are supporte
 Supply finite real numbers in the profile units. Convert quantities explicitly before passing them to the binding. Masked values, unit-bearing inputs and boolean measurements are rejected even inside pairs. Use booleans for all switches. Grids and parameter vectors must be one-dimensional. For K bins, supply K convergence values followed by exterior normalization, slope, depletion and the four calibrations.
 
 ## Check signed spherical masses
+
+With velocities enabled, `fit(profile, ordering='outer')` forbids outward increases in convergence at edges above 2 Mpc/h. Use `'global'` for all edges, including the exterior join. Both are experimental priors that may bias estimates and narrow intervals. The default `'none'` leaves the fit unchanged.
 
 Use `fit(profile, mass_radii=[2.5, 3., 4.])` to add `mass_bands` to a fit with velocities enabled. Supply 1 to 1024 increasing radii in (1e-8, 20) Mpc/h. Bands use the actual exterior slope of each draw. The joint result always includes `velocity_diagnostics` from the stored masses at the velocity sites. Both summaries give the 16th, 50th and 84th percentiles by radius and the fractions of draws with negative masses or declining enclosed mass. Inspect `any_drop_fraction` for the whole grid and `drop_fraction` for individual shells.
 

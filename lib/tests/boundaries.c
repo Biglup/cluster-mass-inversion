@@ -153,6 +153,38 @@ check_sampling(const double* input, int length)
 }
 
 /**
+ * \brief Both edges in this fixture lie inside the outer prior's radius threshold.
+ */
+static int
+check_ordering(const double* input, int length)
+{
+  static double rows[CMI_KEEP * WIDTH];
+  static double baseline[CMI_KEEP * WIDTH];
+  const int     capacity = CMI_KEEP * WIDTH;
+  const int     outer    = CMI_VELOCITIES | CMI_ORDER_OUTER;
+  const int     global   = CMI_VELOCITIES | CMI_ORDER_GLOBAL;
+
+  CHECK(cmi_sample(input, length, CMI_ORDER_OUTER, 42, 0, 1, rows, capacity) == CMI_INVALID);
+  CHECK(cmi_sample(input, length, CMI_ORDER_GLOBAL, 42, 0, 1, rows, capacity) == CMI_INVALID);
+  CHECK(cmi_sample(input, length, outer | global, 42, 0, 1, rows, capacity) == CMI_INVALID);
+  CHECK(cmi_sample(input, length, 129, 42, 0, 1, rows, capacity) == CMI_INVALID);
+  CHECK(cmi_sample(input, length, CMI_VELOCITIES, 42, 0, 1, baseline, capacity) == CMI_OK);
+  CHECK(cmi_sample(input, length, outer, 42, 0, 1, rows, capacity) == CMI_OK);
+  CHECK(memcmp(rows, baseline, sizeof(rows)) == 0);
+  CHECK(cmi_sample(input, length, global, 42, 0, 1, rows, capacity) == CMI_OK);
+
+  for (int draw = 0; draw < CMI_KEEP; draw++)
+  {
+    const double* density = &rows[draw * WIDTH];
+
+    CHECK(density[0] >= density[1]);
+    CHECK(density[1] >= density[2]);
+  }
+
+  return 0;
+}
+
+/**
  * \brief Check malformed and undersized compact profiles before expanding a valid profile.
  */
 static int
@@ -441,6 +473,7 @@ main(void)
   CHECK(check_preparation(input, &length) == 0);
   CHECK(check_annuli(input, length) == 0);
   CHECK(check_sampling(input, length) == 0);
+  CHECK(check_ordering(input, length) == 0);
   CHECK(check_disk(input, length) == 0);
   CHECK(check_sheet(input, length) == 0);
   CHECK(check_mass_limits(input, length) == 0);

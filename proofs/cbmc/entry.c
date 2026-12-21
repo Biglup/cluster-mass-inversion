@@ -41,6 +41,10 @@ main(void)
   if (n < 5 || n > CMI_MAX_INPUT || f < 0 || f > 31)
   {
     assert(cmi_predict(&input, n, &parameter, p, f, &output, cap) == CMI_INVALID);
+  }
+
+  if (n < 5 || n > CMI_MAX_INPUT || f < 0 || f >= 96 || (f >= 32 && f % 2 == 0))
+  {
     assert(cmi_sample(&input, n, f, seed, stream, thin, &output, cap) == CMI_INVALID);
   }
 

@@ -50,7 +50,17 @@ enum
   /**
    * \brief Keep dynamical positivity checks while omitting velocity residuals from the likelihood.
    */
-  CMI_PHYSICAL_ONLY = 16
+  CMI_PHYSICAL_ONLY = 16,
+
+  /**
+   * \brief Experimental sampling prior forbidding outward convergence rises at edges above 2 Mpc/h.
+   */
+  CMI_ORDER_OUTER = 32,
+
+  /**
+   * \brief Experimental sampling prior forbidding outward convergence rises at every edge.
+   */
+  CMI_ORDER_GLOBAL = 64
 };
 
 #endif // BIGLUP_LABS_LIB_INCLUDE_CMI_SIMPLE_FLAGS_H

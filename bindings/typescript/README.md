@@ -64,6 +64,8 @@ A constant half-chain in any sampled parameter causes the fit to reject. If the 
 
 ## Check signed spherical masses
 
+To compare experimental priors, call `fit(profile, undefined, { ordering: 'outer' })`. The joint fit forbids upward convergence jumps at edges above 2 Mpc/h. Choose `'global'` for all edges, including the exterior join. These priors can bias estimates and narrow intervals. The default is `'none'`. The lensing-only fit is unchanged.
+
 Use `fit(profile, undefined, { massRadii: [2.5, 3, 4] })` to add `mass_bands` to the joint fit. Supply 1 to 1024 increasing radii in (1e-8, 20) Mpc/h. Bands use the actual exterior slope of each draw. The joint result always includes `velocity_diagnostics` from the stored masses at the velocity sites. Both summaries give the 16th, 50th and 84th percentiles by radius and the fractions of draws with negative masses or declining enclosed mass. Inspect `any_drop_fraction` for the whole grid and `drop_fraction` for individual shells.
 
 The [spherical diagnostics](https://github.com/Biglup/cluster-mass-inversion/blob/main/docs/architecture.md#spherical-diagnostics) flag masses and differences below -1e-9 in units of 10^14 solar masses/h. They leave the likelihood and signed values unchanged.
