@@ -3,7 +3,8 @@
 # SPDX-License-Identifier: Apache-2.0
 
 include(GNUInstallDirs)
-add_library(cmi src/prepare.c src/model.c src/sample.c src/cosmology.c src/nfw.c src/covariance.c src/fit.c src/posterior.c)
+add_library(cmi src/prepare.c src/model.c src/sample.c src/cosmology.c
+  src/nfw.c src/covariance.c src/fit.c src/posterior.c src/scatter.c)
 add_library(cmi::cmi ALIAS cmi)
 target_include_directories(cmi PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>

@@ -65,6 +65,19 @@ int distances(double z, double omega_m);
 int calibrate(double lens, int count, double omega_m, double reference);
 
 /**
+ * \brief Address of the angular edges and sampled power spectra.
+ */
+double* scatter_buffer(void);
+/**
+ * \brief Integrate one or two populations using the supplied leading bin count.
+ */
+int lss_covariance(int bins, int samples, int inner_bins);
+/**
+ * \brief Use representative convergence and fractional intrinsic scatter.
+ */
+int intrinsic_covariance(int bins, double fraction);
+
+/**
  * \brief Write density, enclosed mass, overdensity radius and scale radius.
  */
 int nfw_profile(double radius, double mass, double concentration, double rho_critical);

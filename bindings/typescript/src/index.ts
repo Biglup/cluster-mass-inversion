@@ -79,6 +79,9 @@ interface Core {
   input_buffer(): number;
   distances(z: number, omegaM: number): number;
   calibrate(lens: number, count: number, omegaM: number, reference: number): number;
+  scatter_buffer(): number;
+  lss_covariance(bins: number, samples: number, innerBins: number): number;
+  intrinsic_covariance(bins: number, fraction: number): number;
   nfw_profile(radius: number, mass: number, concentration: number, rho: number): number;
   nfw_kappa(bins: number, mass: number, concentration: number, rho: number, sigma: number): number;
   compose_covariance(parameters: number, bins: number): number;
@@ -605,6 +608,63 @@ export function score(result: Fit, truth: number[] | Float64Array): Pair {
     throw new RangeError('Invalid truth total or profile score');
   }
   return [error / total, width / total];
+}
+
+/** Auto and signed cross spectra for a second population in the leading bins. */
+export interface InnerSpectrum {
+  innerBins: number;
+  innerPower: number[];
+  crossPower: number[];
+}
+
+/** Read a square convergence covariance from the current instance. */
+function scatterMatrix(lib: Core, bins: number): number[][] {
+  const output = new Float64Array(lib.memory.buffer, lib.draw_buffer(), bins * bins);
+  return Array.from({ length: bins }, (_, i) => Array.from(output.subarray(i * bins, (i + 1) * bins)));
+}
+
+/** Integrate far-background convergence spectra for outer angular edges in radians. */
+export async function lssCovariance(
+  theta: number[],
+  ell: number[],
+  power: number[],
+  inner?: InnerSpectrum,
+): Promise<number[][]> {
+  const angles = vector(theta, MAX_BINS);
+  const nodes = vector(ell, 8192);
+  const fields = [vector(power, nodes.length)];
+  let split = 0;
+
+  if (inner !== undefined) {
+    split = inner.innerBins;
+    if (!Number.isInteger(split) || split <= 0 || split >= angles.length) {
+      throw new RangeError('Expected two nonempty source populations');
+    }
+    fields.push(vector(inner.innerPower, nodes.length), vector(inner.crossPower, nodes.length));
+  }
+  if (fields.some((field) => field.length !== nodes.length)) {
+    throw new RangeError('Expected one power per multipole');
+  }
+
+  const input = [angles, nodes, ...fields].flat();
+  const lib = await instantiate();
+  new Float64Array(lib.memory.buffer, lib.scatter_buffer(), input.length).set(input);
+  check(lib.lss_covariance(angles.length, nodes.length, split));
+  return scatterMatrix(lib, angles.length);
+}
+
+/** Compute diagonal intrinsic covariance from representative convergence and fractional scatter. */
+export async function intrinsicCovariance(
+  kappa: number[] | Float64Array,
+  fraction: number,
+): Promise<number[][]> {
+  const profile = vector(kappa, MAX_BINS);
+  if (!Number.isFinite(fraction)) throw new RangeError('Expected finite fractional scatter');
+
+  const lib = await instantiate();
+  new Float64Array(lib.memory.buffer, lib.scatter_buffer(), profile.length).set(profile);
+  check(lib.intrinsic_covariance(profile.length, fraction));
+  return scatterMatrix(lib, profile.length);
 }
 
 /** Evaluate a spherical halo at a physical radius in Mpc/h with mass in 1e14 solar masses/h. */

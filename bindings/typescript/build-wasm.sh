@@ -11,6 +11,7 @@ cp ../../LICENSE ../../NOTICE dist/
 clang --target=wasm32 -mbulk-memory -ffreestanding -nostdlib -std=c11 -O3 -ffp-contract=off \
   -Wl,-z,stack-size=262144 -Wl,--no-entry -Wl,--allow-undefined -Wl,--export=input_buffer -Wl,--export=draw_buffer \
   -Wl,--export=parameter_buffer -Wl,--export=projected -Wl,--export=prepare -Wl,--export=solve \
+  -Wl,--export=scatter_buffer -Wl,--export=lss_covariance -Wl,--export=intrinsic_covariance ../../lib/src/scatter.c \
   -Wl,--export=nfw_profile -Wl,--export=nfw_kappa -Wl,--export=compose_covariance -Wl,--export=fit_nfw \
   ../../lib/src/nfw.c ../../lib/src/covariance.c ../../lib/src/fit.c ../../lib/src/posterior.c -Wl,--export=nfw_posterior \
   -Wl,--export=distances -Wl,--export=calibrate ../../lib/src/cosmology.c \

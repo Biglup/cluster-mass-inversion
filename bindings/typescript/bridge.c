@@ -21,9 +21,11 @@
 
 #include "bridge.h"
 #include <cmi/cmi.h>
+#include <stddef.h>
 
 /* STATIC VARIABLES *************************************************************/
 
+static double scatter[CMI_NFW_MAX_BINS + (4 * CMI_MAX_MULTIPOLES)];
 static double input[(CMI_MAX_PARAMETERS * CMI_MAX_PARAMETERS) + (2 * CMI_NFW_MAX_BINS * CMI_NFW_MAX_BINS)];
 static double output[CMI_KEEP * CMI_MAX_ROW];
 static double parameters[CMI_MAX_PARAMETERS];
@@ -117,6 +119,44 @@ calibrate(double lens, int count, double omega_m, double reference)
   }
 
   return status;
+}
+
+double*
+scatter_buffer(void)
+{
+  return scatter;
+}
+
+int
+lss_covariance(int bins, int samples, int inner_bins)
+{
+  int status = CMI_INVALID;
+
+  if ((bins > 0) && (bins <= CMI_NFW_MAX_BINS) && (samples >= 2) && (samples <= CMI_MAX_MULTIPOLES))
+  {
+    const double* inner = (inner_bins == 0) ? NULL : &scatter[bins + (2 * samples)];
+    const double* cross = (inner_bins == 0) ? NULL : &scatter[bins + (3 * samples)];
+
+    status = cmi_lss_covariance(
+      scatter,
+      bins,
+      &scatter[bins],
+      samples,
+      &scatter[bins + samples],
+      inner_bins,
+      inner,
+      cross,
+      output,
+      CMI_NFW_MAX_BINS * CMI_NFW_MAX_BINS);
+  }
+
+  return status;
+}
+
+int
+intrinsic_covariance(int bins, double fraction)
+{
+  return cmi_intrinsic_covariance(scatter, bins, fraction, output, CMI_NFW_MAX_BINS * CMI_NFW_MAX_BINS);
 }
 
 int

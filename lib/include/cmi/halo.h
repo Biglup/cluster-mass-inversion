@@ -26,5 +26,6 @@
 #include <cmi/halo/fit.h>
 #include <cmi/halo/posterior.h>
 #include <cmi/halo/profile.h>
+#include <cmi/halo/scatter.h>
 
 #endif // BIGLUP_LABS_LIB_INCLUDE_CMI_HALO_H

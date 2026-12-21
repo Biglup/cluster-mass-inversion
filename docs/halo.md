@@ -22,6 +22,8 @@ The [C11 halo API](../lib/include/cmi/halo.h) implements these operations. Pytho
 | Large-scale structure | Uncorrelated matter along the line of sight | Caller-supplied `lss` |
 | Intrinsic | Scatter at fixed halo mass, including variations in projection | Caller-supplied `intrinsic` |
 
+See [source spectra and profile scatter](scatter.md) to compute `lss` and `intrinsic` from scientific inputs.
+
 For K outer edges, each additional matrix has shape K by K in dimensionless convergence squared. Use the same bins, order and source normalization as the inversion. A line of sight uncorrelated with the halo can still introduce correlations between annuli.
 
 `compose_covariance(result, lss=lss, intrinsic=intrinsic)` adds the three terms. The statistical block starts at `kappa_0` and ends at `kappa_(K-1)`. It marginalizes over the remaining fitted parameters, including any exterior convergence. The sum assumes no cross covariance between contributions. Check that no source of scatter appears twice. Explicit zero matrices omit those contributions and require a scientific justification.
