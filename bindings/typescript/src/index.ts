@@ -83,6 +83,7 @@ interface Core {
   nfw_kappa(bins: number, mass: number, concentration: number, rho: number, sigma: number): number;
   compose_covariance(parameters: number, bins: number): number;
   fit_nfw(bins: number, rho: number, sigma: number): number;
+  nfw_posterior(bins: number, rho: number, sigma: number, gridSize: number): number;
   draw_buffer(): number;
   parameter_buffer(): number;
   prepare(length: number): number;
@@ -160,6 +161,28 @@ export interface NfwFit {
   dof: number;
   active_bounds: Pair;
   evaluations: number;
+}
+
+/** Weighted 16th, 50th and 84th percentiles of one halo quantity. */
+export type NfwInterval = [number, number, number];
+
+/** Marginal intervals, pointwise mass bands and joint probabilities on a log-uniform grid. */
+export interface NfwPosterior {
+  mass_200c: NfwInterval;
+  concentration_200c: NfwInterval;
+  radius_200c: NfwInterval;
+  mass_500c: NfwInterval;
+  radius_500c: NfwInterval;
+  enclosed_mass: NfwInterval[];
+  projected_mass: NfwInterval[];
+  covariance: number[][];
+  /** Flattened mass by concentration matrix in row-major order. */
+  weights: Float64Array;
+  grid_size: number;
+  log_normalization: number;
+  effective_cells: number;
+  peak_fraction: number;
+  edge_probability: number[];
 }
 
 /** Both distances are in Mpc/h. Critical density is in 1e14 h^2 solar masses per cubic Mpc. */
@@ -450,6 +473,24 @@ async function prepareConvergence(result: Fit | Convergence, options: Covariance
   return { lib, observed, covariance };
 }
 
+/** Pack physical edges, reconstructed convergence and its fixed total covariance. */
+async function prepareHalo(result: Fit | Convergence, edges: number[], options: NfwGeometry & CovarianceOptions) {
+  const radii = vector(edges, MAX_BINS);
+  const bins = radii.length;
+  const { rhoCritical, sigmaCritical } = options;
+  if (bins < 3 || ![rhoCritical, sigmaCritical].every(Number.isFinite)) {
+    throw new RangeError('Invalid halo geometry');
+  }
+
+  const { lib, observed, covariance } = await prepareConvergence(result, options);
+  if (observed.length !== bins) throw new RangeError('Expected one measurement per bin');
+
+  const input = [...radii, ...observed, ...covariance.flat()];
+  new Float64Array(lib.memory.buffer, lib.input_buffer(), input.length).set(input);
+
+  return { lib, bins, rhoCritical, sigmaCritical, covariance };
+}
+
 /* PUBLIC FUNCTIONS **********************************************************/
 
 /** Evaluate flat matter and Lambda geometry at a redshift between 0 and 20000. */
@@ -619,18 +660,7 @@ export async function fitNfw(
   edges: number[],
   options: NfwGeometry & CovarianceOptions,
 ): Promise<NfwFit> {
-  const radii = vector(edges, MAX_BINS);
-  const bins = radii.length;
-  const { rhoCritical, sigmaCritical } = options;
-  if (bins < 3 || ![rhoCritical, sigmaCritical].every(Number.isFinite)) {
-    throw new RangeError('Invalid halo geometry');
-  }
-
-  const { lib, observed, covariance } = await prepareConvergence(result, options);
-  if (observed.length !== bins) throw new RangeError('Expected one measurement per bin');
-
-  const input = [...radii, ...observed, ...covariance.flat()];
-  new Float64Array(lib.memory.buffer, lib.input_buffer(), input.length).set(input);
+  const { lib, bins, rhoCritical, sigmaCritical, covariance } = await prepareHalo(result, edges, options);
   check(lib.fit_nfw(bins, rhoCritical, sigmaCritical));
 
   const output = new Float64Array(lib.memory.buffer, lib.draw_buffer(), NFW_DIAGNOSTICS + 2 * bins);
@@ -642,5 +672,41 @@ export async function fitNfw(
     kappa: output.slice(NFW_DIAGNOSTICS, NFW_DIAGNOSTICS + bins),
     whitened_residuals: output.slice(NFW_DIAGNOSTICS + bins),
     covariance,
+  };
+}
+
+/** Integrate the fixed-covariance likelihood over log mass and log concentration in fitNfw units. */
+export async function nfwPosterior(
+  result: Fit | Convergence,
+  edges: number[],
+  options: NfwGeometry & CovarianceOptions & { gridSize?: number },
+): Promise<NfwPosterior> {
+  const { gridSize = 256 } = options;
+  if (!Number.isInteger(gridSize) || gridSize < 32 || gridSize > 512) {
+    throw new RangeError('Expected an integer grid size from 32 through 512');
+  }
+
+  const { lib, bins, rhoCritical, sigmaCritical, covariance } = await prepareHalo(result, edges, options);
+  const status = lib.nfw_posterior(bins, rhoCritical, sigmaCritical, gridSize);
+  if (status === 4) throw new RangeError('Nonfinite NFW likelihood or unresolved posterior grid');
+  check(status);
+
+  const offset = 22 + 6 * bins;
+  const output = new Float64Array(lib.memory.buffer, lib.draw_buffer(), offset + gridSize ** 2);
+  const [log_normalization, effective_cells, peak_fraction] = output;
+
+  /** Read one interval from the packed parameter and mass summaries. */
+  function interval(index: number): NfwInterval {
+    const start = 7 + index * 3;
+    return [output[start], output[start + 1], output[start + 2]];
+  }
+
+  return {
+    mass_200c: interval(0), concentration_200c: interval(1), radius_200c: interval(2),
+    mass_500c: interval(3), radius_500c: interval(4),
+    enclosed_mass: Array.from({ length: bins }, (_, i) => interval(5 + i)),
+    projected_mass: Array.from({ length: bins }, (_, i) => interval(5 + bins + i)),
+    grid_size: gridSize, log_normalization, effective_cells, peak_fraction,
+    edge_probability: Array.from(output.subarray(3, 7)), weights: output.slice(offset), covariance,
   };
 }

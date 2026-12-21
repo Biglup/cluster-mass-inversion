@@ -38,5 +38,6 @@ cp bindings/typescript/examples/{predict.mjs,compare.ts} "$base/consumer/"
   node bindings/typescript/tests/conformance.mjs
 )
 PYTHONPATH="$base/site" python3 bindings/python/tests/halo_parity.py "$base/consumer/bindings/typescript/tests/halo_parity.mjs"
+PYTHONPATH="$base/site" python3 bindings/python/tests/posterior.py "$base/consumer/bindings/typescript/tests/posterior.mjs"
 python3 scripts/check-version.py "$base"
 printf '%s\n' "$base" >build/checked-packages

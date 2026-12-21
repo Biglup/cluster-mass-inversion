@@ -144,3 +144,46 @@ def fit_nfw(result, edges, *, rho_critical, sigma_critical, lss, intrinsic):
                 whitened_residuals=np.array(ffi.unpack(fit.whitened_residuals, size)),
                 chi2=fit.chi2, dof=fit.dof, active_bounds=np.array(list(fit.active_bounds)),
                 evaluations=fit.evaluations)
+
+
+def nfw_posterior(result, edges, *, rho_critical, sigma_critical, lss, intrinsic, grid_size=256):
+    """Integrate a fixed-covariance NFW likelihood with uniform logarithmic priors.
+
+    Use the units and measurements of fit_nfw. Intervals contain the weighted
+    16th, 50th and 84th percentiles. Each row of weights corresponds to one
+    mass midpoint, each column to a concentration midpoint. Increase grid_size
+    up to 512 to check resolution.
+    """
+    if (not isinstance(grid_size, (int, np.integer))
+            or not lib.CMI_NFW_MIN_GRID <= core.scalar(grid_size, 'grid_size') <= lib.CMI_NFW_MAX_GRID):
+        raise ValueError('Expected an integer grid size from 32 through 512')
+
+    radii = _edges(edges)
+    observed, covariance = _measurements(result, lss, intrinsic)
+    size = observed.size
+    if size != radii.size or size < 3:
+        raise ValueError('Expected at least three matching radial bins')
+
+    posterior = ffi.new('cmi_nfw_posterior_t *')
+    weights = np.empty((grid_size, grid_size))
+    status = lib.cmi_nfw_posterior(core._ptr(radii), core._ptr(observed), size,
+                                   core.scalar(rho_critical, 'rho_critical'),
+                                   core.scalar(sigma_critical, 'sigma_critical'), core._ptr(covariance),
+                                   int(grid_size), core._ptr(weights), weights.size, posterior)
+
+    if status == lib.CMI_NUMERIC:
+        raise ArithmeticError('Nonfinite NFW likelihood or unresolved posterior grid')
+    if status != lib.CMI_OK:
+        raise ValueError('Check edges, critical densities and positive definite total covariance')
+
+    return dict(mass_200c=np.array(list(posterior.mass_200c)),
+                concentration_200c=np.array(list(posterior.concentration_200c)),
+                radius_200c=np.array(list(posterior.radius_200c)),
+                mass_500c=np.array(list(posterior.mass_500c)),
+                radius_500c=np.array(list(posterior.radius_500c)),
+                enclosed_mass=np.array([list(posterior.enclosed_mass[i]) for i in range(size)]),
+                projected_mass=np.array([list(posterior.projected_mass[i]) for i in range(size)]),
+                weights=weights, covariance=covariance, grid_size=posterior.grid_size,
+                edge_probability=np.array(list(posterior.edge_probability)),
+                log_normalization=posterior.log_normalization,
+                effective_cells=posterior.effective_cells, peak_fraction=posterior.peak_fraction)

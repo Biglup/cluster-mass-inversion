@@ -80,6 +80,10 @@ int compose_covariance(int parameter_count, int bins);
  * \brief Read edges, convergence and total covariance and write diagnostics and both model vectors.
  */
 int fit_nfw(int bins, double rho_critical, double sigma_critical);
+/**
+ * \brief Read the fit inputs and write marginal intervals followed by joint cell probabilities.
+ */
+int nfw_posterior(int bins, double rho_critical, double sigma_critical, int grid_size);
 
 #ifdef __cplusplus
 }

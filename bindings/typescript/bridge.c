@@ -192,3 +192,56 @@ fit_nfw(int bins, double rho_critical, double sigma_critical)
 
   return status;
 }
+
+int
+nfw_posterior(int bins, double rho_critical, double sigma_critical, int grid_size)
+{
+  int status = CMI_INVALID;
+
+  if ((bins >= 3) && (bins <= CMI_NFW_MAX_BINS))
+  {
+    cmi_nfw_posterior_t result;
+    const int           offset = 22 + (6 * bins);
+
+    status = cmi_nfw_posterior(
+      input,
+      &input[bins],
+      bins,
+      rho_critical,
+      sigma_critical,
+      &input[2 * bins],
+      grid_size,
+      &output[offset],
+      (CMI_KEEP * CMI_MAX_ROW) - offset,
+      &result);
+
+    if (status == CMI_OK)
+    {
+      output[0] = result.log_normalization;
+      output[1] = result.effective_cells;
+      output[2] = result.peak_fraction;
+
+      for (int i = 0; i < 4; i++)
+      {
+        output[3 + i] = result.edge_probability[i];
+      }
+
+      for (int i = 0; i < 3; i++)
+      {
+        output[7 + i]  = result.mass_200c[i];
+        output[10 + i] = result.concentration_200c[i];
+        output[13 + i] = result.radius_200c[i];
+        output[16 + i] = result.mass_500c[i];
+        output[19 + i] = result.radius_500c[i];
+
+        for (int j = 0; j < bins; j++)
+        {
+          output[22 + (3 * j) + i]          = result.enclosed_mass[j][i];
+          output[22 + (3 * (bins + j)) + i] = result.projected_mass[j][i];
+        }
+      }
+    }
+  }
+
+  return status;
+}

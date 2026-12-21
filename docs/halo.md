@@ -2,7 +2,7 @@
 
 A radial inversion estimates the mean convergence in a central disk and successive annuli. A spherical Navarro-Frenk-White (NFW) fit summarizes those measurements with a three-dimensional mass and concentration. Use the reconstructed profile once. Reusing any observations from the inversion as independent constraints would count them twice.
 
-The [C11 halo API](../lib/include/cmi/halo.h) implements all four operations. Python calls it through CFFI. TypeScript runs the same code in WebAssembly in a browser or Node. The fit runs locally in each environment.
+The [C11 halo API](../lib/include/cmi/halo.h) implements these operations. Python calls it through CFFI. TypeScript runs the same code in WebAssembly in a browser or Node. The fit runs locally in each environment.
 
 | Operation | C | Python (`cmi.halo`) | TypeScript |
 | --- | --- | --- | --- |
@@ -10,6 +10,7 @@ The [C11 halo API](../lib/include/cmi/halo.h) implements all four operations. Py
 | Disk and ring means | `cmi_nfw_kappa` | `nfw_kappa` | `nfwKappa` |
 | Total convergence covariance | `cmi_compose_covariance` | `compose_covariance` | `composeCovariance` |
 | Conditional least squares | `cmi_fit_nfw` | `fit_nfw` | `fitNfw` |
+| Joint log-uniform posterior | `cmi_nfw_posterior` | `nfw_posterior` | `nfwPosterior` |
 
 ## Convergence covariance
 
@@ -116,3 +117,56 @@ console.log(halo.mass_200c, halo.concentration_200c, halo.chi2);
 The returned `radius_200c` is in physical Mpc/h. The fitted `kappa` and `whitened_residuals` follow the input radial order. The `evaluations` count includes trial and derivative projections. The nominal `dof` is K minus two. The two `active_bounds` values refer to mass and concentration in that order. A value of -1, 0 or +1 indicates a lower bound, interior solution or upper bound, respectively. An active bound limits the interpretation of the nominal degrees of freedom.
 
 This is a conditional least-squares estimate. It supplies neither marginalized posterior intervals nor models for the two extra covariance terms. Reproducing the A2261 analysis would require its reconstructed profile, covariance inputs and posterior inference.
+
+## Marginalized halo intervals
+
+Use the [section VI.2 priors](https://arxiv.org/html/2505.04694v2#S6.SS2) with the same measurements and fixed total covariance as the fit. The independent uniform coordinates are log10 M200c in [0, 2] in the mass units above and log10 c200c in [-1, 1]. The posterior integrates over both coordinates. It requires no starting point or fitted minimum.
+
+```python
+from cmi.halo import nfw_posterior
+
+halo = nfw_posterior(result, profile['edges'], rho_critical=rho_critical,
+                     sigma_critical=profile['sigma'], lss=lss, intrinsic=intrinsic,
+                     grid_size=256)
+print(halo['mass_500c'], halo['radius_500c'])
+print(halo['enclosed_mass'][-1], halo['projected_mass'][-1])
+mass_probability = halo['weights'].sum(axis=1)
+```
+
+```ts
+import { nfwPosterior } from '@biglup/cluster-mass-inversion';
+
+const posterior = await nfwPosterior(joint, profile.edges, {
+  rhoCritical, sigmaCritical: profile.sigma, lss, intrinsic, gridSize: 256,
+});
+console.log(posterior.mass_500c, posterior.radius_500c, posterior.edge_probability);
+```
+
+C callers supply the same six inputs as `cmi_fit_nfw` followed by the grid size N, a separate buffer for N squared doubles, its capacity and a result pointer. Large buffers can use static storage. For example, with the arrays and total covariance above, use the following after successful covariance composition.
+
+```c
+enum { N = 256 };
+static double weights[N * N];
+cmi_nfw_posterior_t posterior;
+int code = cmi_nfw_posterior(edges, observed, 3, 0.004, 35., total, N, weights, N * N, &posterior);
+if (code == CMI_OK)
+{
+  printf("M500c median %.6g\n", posterior.mass_500c[1]);
+}
+```
+
+Every interval gives the weighted 16th, 50th and 84th percentiles. For each joint grid point the mean density within R500c equals 500 times the critical density. Writing x = R500c / R200c, the solver bisects the spherical NFW mass relation M(<x R200c) / M200c = 2.5 x³. This fraction depends only on concentration and applies at each mass in the column. The radius percentiles at either overdensity follow by monotone conversion of the corresponding mass percentiles. The spherical `enclosed_mass` and cylindrical `projected_mass` bands are pointwise intervals at each physical outer edge. The cylinder extends over the entire line of sight. Medians of different quantities can describe different grid points.
+
+### Checking grid resolution
+
+Both bindings default to N = 256 and accept integers from 32 through 512. Midpoints have spacing 2/N dex. The normalized `weights` are an N by N probability matrix in Python and a flat row-major buffer in C and TypeScript. At row i and column j, starting from zero, the mass is 100^((i + 0.5)/N) and the concentration is 0.1 times 100^((j + 0.5)/N). Sum over columns for the mass marginal and over rows for the concentration marginal. The likelihood calculation subtracts the largest log likelihood before exponentiating.
+
+| Diagnostic | Meaning |
+| --- | --- |
+| `grid_size` | Number of cells per logarithmic coordinate |
+| `log_normalization` | Natural log of the prior average of exp(-chi2/2), omitting the Gaussian covariance prefactor |
+| `edge_probability` | Probability in the first and last mass rows, followed by the first and last concentration columns |
+| `effective_cells` | Reciprocal sum of squared probabilities, equal to N squared for a uniform grid |
+| `peak_fraction` | Larger of the sum of row maxima and sum of column maxima, sensitive to narrow correlated ridges |
+
+The calculation fails with `CMI_NUMERIC`, Python `ArithmeticError` or TypeScript `RangeError` if the grid has fewer than 32 effective cells or the average conditional peak probability in either direction exceeds 0.25. These checks flag severe undersampling. Check convergence separately by increasing N and comparing the intervals and log normalization. Percentiles are discrete grid values. Large edge probabilities warrant examining sensitivity to the adopted prior limits. A posterior that remains unresolved at N = 512 needs finer integration before interpretation.
