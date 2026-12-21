@@ -8,10 +8,10 @@
 
 ## 試用合成資料
 
-在具備 C11 編譯器及 Python 開發標頭檔的環境中，從專案根目錄執行以下指令。
+請在 Python 虛擬環境中安裝支援 FITS 的 [PyPI 發行版](https://pypi.org/project/cluster-mass-inversion/0.1.0/)，再從專案根目錄執行範例。
 
 ```sh
-python3 -m pip install "./bindings/python[fits]"
+python3 -m pip install "cluster-mass-inversion[fits]==0.1.0"
 python3 examples/compare.py
 ```
 
@@ -37,11 +37,13 @@ python3 examples/compare.py
 
 ## 語言繫結與安裝
 
-Python 與 TypeScript 的 0.1.0 研究版尚未發布至 PyPI 或 npm。可從 [GitHub Actions](https://github.com/Biglup/cluster-mass-inversion/actions/workflows/release.yml) 的成功執行紀錄下載 checked-packages。解壓縮後先[驗證 SHA-256 校驗碼](docs/releases.md#verify-the-archives)，再依需求安裝。使用 Python wheel 前，請先在虛擬環境安裝 CFFI、NumPy 與 SciPy。
+[GitHub 上的 0.1.0 研究版](https://github.com/Biglup/cluster-mass-inversion/releases/tag/v0.1.0)提供四種語言的套件。Python 套件已發布至 PyPI。TypeScript 套件尚未發布至 npm 套件庫，可用 npm 直接安裝 GitHub 上的壓縮檔。
 
 ```sh
-python3 -m pip install --no-index --find-links=python --only-binary=:all: cluster-mass-inversion==0.1.0
-npm install ./npm/biglup-cluster-mass-inversion-0.1.0.tgz
+python3 -m pip install cluster-mass-inversion==0.1.0
+npm install https://github.com/Biglup/cluster-mass-inversion/releases/download/v0.1.0/biglup-cluster-mass-inversion-0.1.0.tgz
 ```
 
-Linux x86_64 與 macOS arm64 提供 CPython 3.11、3.12、3.13 的 wheel 檔。其他平台可由原始碼編譯。[Rust 1.85](bindings/rust/README.md) 及 [Julia 1.10](bindings/julia/README.md) 繫結須由原始碼建置，可準備輸入資料、進行前向預測、計算球內質量與宇宙學距離。後驗取樣請使用 Python 或 TypeScript。
+PyPI 提供適用於 Linux x86_64 與 macOS arm64 的 CPython 3.11、3.12、3.13 wheel 檔。其他平台可使用 C11 編譯器和 Python 開發標頭檔從原始碼編譯。
+
+[Rust 1.85](bindings/rust/README.md) 繫結尚未發布至 crates.io，[Julia 1.10](bindings/julia/README.md) 繫結也尚未收錄於 Julia General，請[從原始碼安裝](bindings/README.md)。兩者皆可準備輸入資料、進行前向預測、計算球內質量與宇宙學距離。後驗取樣請使用 Python 或 TypeScript。

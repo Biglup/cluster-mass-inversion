@@ -1,8 +1,21 @@
 # Language bindings
 
-[Python](python/README.md) and [TypeScript](typescript/README.md) provide the sampler and posterior summaries. The [0.1.0 research archives](../docs/releases.md) include a Python source distribution, CPython 3.11 to 3.13 wheels for Linux x86_64 and macOS arm64, and an npm tarball with embedded WebAssembly. Registry publication is pending.
+[Python](python/README.md) and [TypeScript](typescript/README.md) provide the sampler and posterior summaries. [PyPI](https://pypi.org/project/cluster-mass-inversion/0.1.0/) hosts the Python source distribution and CPython 3.11 to 3.13 wheels for Linux x86_64 and macOS arm64. The [GitHub release](https://github.com/Biglup/cluster-mass-inversion/releases/tag/v0.1.0) includes these files and the TypeScript tarball with embedded WebAssembly. Install the tarball directly while npm registry publication is pending.
 
-[Rust 1.85](rust/README.md) and [Julia 1.10](julia/README.md) provide native interfaces to prepare a profile, predict a single parameter vector, calculate signed spherical masses and evaluate distances. Build each from source and run `bash check.sh` in its binding directory.
+```sh
+python3 -m pip install cluster-mass-inversion==0.1.0
+npm install https://github.com/Biglup/cluster-mass-inversion/releases/download/v0.1.0/biglup-cluster-mass-inversion-0.1.0.tgz
+```
+
+[Rust 1.85](rust/README.md) and [Julia 1.10](julia/README.md) provide native interfaces to prepare a profile, predict a single parameter vector, calculate signed spherical masses and evaluate distances. Publication to crates.io and Julia General is pending. Use the extracted Rust crate as a Cargo path dependency. In a Julia project, install the tagged source with a C11 compiler available.
+
+```julia
+using Pkg
+Pkg.add(url="https://github.com/Biglup/cluster-mass-inversion.git", subdir="bindings/julia", rev="v0.1.0")
+Pkg.build("ClusterMassInversion")
+```
+
+To check a Rust or Julia checkout, run `bash check.sh` in its binding directory. See the [release guide](../docs/releases.md) for archive verification.
 
 ## Binding contract
 

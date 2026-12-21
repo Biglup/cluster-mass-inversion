@@ -45,10 +45,10 @@ A [spherical NFW fit](docs/halo.md) estimates mass and concentration from the re
 
 ### Python
 
-In a virtual environment with a C11 compiler and Python headers, run the following commands from the repository root.
+In a virtual environment, install the [PyPI release](https://pypi.org/project/cluster-mass-inversion/0.1.0/) with FITS support and run the examples from the repository root.
 
 ```sh
-python3 -m pip install "./bindings/python[fits]"
+python3 -m pip install "cluster-mass-inversion[fits]==0.1.0"
 python3 examples/compare.py
 python3 examples/profile_figure.py
 ```
@@ -71,16 +71,16 @@ The [C example](examples/predict.c) predicts an escape amplitude of **629.627 km
 
 ## Language bindings
 
-The **0.1.0 research release** is prepared for PyPI and npm. Neither package has been published. Download **checked-packages** from a successful [Binding packages run](https://github.com/Biglup/cluster-mass-inversion/actions/workflows/release.yml), unzip it and [verify the checksums](docs/releases.md#verify-the-archives) before installing. For a local wheel install, first install CFFI, NumPy and SciPy in a virtual environment.
+The [0.1.0 research release](https://github.com/Biglup/cluster-mass-inversion/releases/tag/v0.1.0) includes archives for all four bindings. Install [Python](bindings/python/README.md) from PyPI or [TypeScript](bindings/typescript/README.md) from the GitHub tarball. Publication to the npm registry is pending.
 
-| Binding | Install from the extracted artifact | Registry after release | Runnable example |
-| --- | --- | --- | --- |
-| [Python / CFFI](bindings/python/README.md) | `python3 -m pip install --no-index --find-links=python --only-binary=:all: cluster-mass-inversion==0.1.0` | [PyPI · cluster-mass-inversion](https://pypi.org/project/cluster-mass-inversion/) | [predict.py](bindings/python/examples/predict.py) |
-| [TypeScript / WebAssembly](bindings/typescript/README.md) | `npm install ./npm/biglup-cluster-mass-inversion-0.1.0.tgz` | [npm · @biglup/cluster-mass-inversion](https://www.npmjs.com/package/@biglup/cluster-mass-inversion) | [predict.mjs](bindings/typescript/examples/predict.mjs) |
+```sh
+python3 -m pip install cluster-mass-inversion==0.1.0
+npm install https://github.com/Biglup/cluster-mass-inversion/releases/download/v0.1.0/biglup-cluster-mass-inversion-0.1.0.tgz
+```
 
-The workflow builds CPython 3.11, 3.12 and 3.13 wheels on Linux x86_64 and macOS arm64. Other platforms can build the source archive with a C11 compiler and Python development headers.
+PyPI provides CPython 3.11, 3.12 and 3.13 wheels for Linux x86_64 and macOS arm64. Other platforms can build the source archive with a C11 compiler and Python development headers. Try the two-bin prediction in [Python](bindings/python/examples/predict.py) or [Node](bindings/typescript/examples/predict.mjs).
 
-The [Rust 1.85](bindings/rust/README.md) and [Julia 1.10](bindings/julia/README.md) bindings support profile preparation, forward prediction, spherical masses and distances. Build them from source. Use Python or TypeScript for posterior sampling.
+The [Rust 1.85](bindings/rust/README.md) and [Julia 1.10](bindings/julia/README.md) bindings support profile preparation, forward prediction, spherical masses and distances. [Install from source](bindings/README.md) while publication to crates.io and Julia General is pending. Use Python or TypeScript for posterior sampling.
 
 <details>
 <summary><b>Python · inspect chains and convergence</b></summary>
