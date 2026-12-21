@@ -95,4 +95,14 @@ _Static_assert((int)MAX_ROW == (int)CMI_MAX_ROW, "Check public row size");
  */
 #define CMI_CUTOFF_RADIUS 20.0
 
+/**
+ * \brief Lower endpoint of the velocity grid in physical Mpc/h.
+ */
+#define CMI_MIN_VELOCITY_RADIUS 2.0
+
+/**
+ * \brief Gravity in units of Mpc/h, 10^14 solar masses/h and km/s.
+ */
+#define CMI_GRAVITY 4.30091727003628e5
+
 #endif // BIGLUP_LABS_LIB_SRC_DIMENSIONS_H

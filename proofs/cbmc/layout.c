@@ -33,6 +33,13 @@ main(void)
 
     int i = nondet_int(), col = nondet_int();
 
+    if (x.size <= CMI_MAX_INPUT && i >= 0 && i < v)
+    {
+      const int radius = x.offset + (v + i) * (k + 101);
+
+      assert(i < MAX_VELOCITIES && radius >= x.offset + v && radius < x.size);
+    }
+
     if (x.size <= CMI_MAX_INPUT && i >= 0 && i < 2 * v && col >= 0 && col < k + 101)
     {
       const int index = x.offset + i * (k + 101) + col;

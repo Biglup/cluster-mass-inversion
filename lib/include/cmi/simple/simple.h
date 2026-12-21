@@ -25,5 +25,6 @@
 #include <cmi/simple/predict.h>
 #include <cmi/simple/prepare.h>
 #include <cmi/simple/sample.h>
+#include <cmi/simple/spherical.h>
 
 #endif // BIGLUP_LABS_LIB_INCLUDE_CMI_SIMPLE_SIMPLE_H

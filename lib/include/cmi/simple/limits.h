@@ -45,7 +45,12 @@ enum
   /**
    * \brief Number of rows returned by one successful sampling call.
    */
-  CMI_KEEP = 1000
+  CMI_KEEP = 1000,
+
+  /**
+   * \brief Maximum number of independent spherical mass evaluation radii.
+   */
+  CMI_MAX_RADII = 1024
 };
 
 #endif // BIGLUP_LABS_LIB_INCLUDE_CMI_SIMPLE_LIMITS_H

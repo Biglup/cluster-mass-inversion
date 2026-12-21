@@ -173,11 +173,13 @@ initialize_calibration(const double* bounds, int flags, int stream, double* para
 }
 
 /**
- * \brief Reject an initial profile outside the posterior support before emitting any draws.
+ * \brief Try the original profile first. Lower its normalization deterministically if it lies outside support.
  */
 static bool
 initialize_chain(cmi_chain_t* chain, int stream)
 {
+  static const int MAX_REDUCTIONS = 12;
+
   const cmi_model_t* model       = chain->model;
   const int          calibration = model->bins + CALIBRATION_START;
   double             parameters[MAX_PARAMETERS];
@@ -187,6 +189,17 @@ initialize_chain(cmi_chain_t* chain, int stream)
   initialize_calibration(model->bounds, chain->flags, stream, &parameters[calibration], &chain->jump[calibration]);
 
   chain->log_likelihood = likelihood(model, parameters, chain->flags, chain->row);
+
+  for (int attempt = 0; (attempt < MAX_REDUCTIONS) && !finite_num(chain->log_likelihood); attempt++)
+  {
+    for (int bin = 0; bin < model->bins; bin++)
+    {
+      parameters[bin] *= 0.5;
+    }
+
+    parameters[model->bins + EXTERIOR_DENSITY] = 0.0;
+    chain->log_likelihood                      = likelihood(model, parameters, chain->flags, chain->row);
+  }
 
   return finite_num(chain->log_likelihood);
 }

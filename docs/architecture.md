@@ -41,9 +41,15 @@ S aperture points precede W+1 weak bin edges, K = S+W+1. W must be positive. V i
 3. D measurements in aperture, shear, count, velocity order, then D standard errors in the same order.
 4. V velocity radii.
 
-Pass this compact length and the actual capacity to cmi_prepare. On success it replaces the final radii with two row-major V × (K+101) matrices and reports the expanded length. Retain the original profile to label outputs. Supply the expanded length for all further calls. Failure invalidates the output. Validate caller-provided buffer lengths before crossing the ABI.
+Pass this compact length and the actual capacity to cmi_prepare. On success it replaces the final radii with two row-major V × (K+101) matrices and reports the expanded length. The first column of each spherical mass row stores the negated velocity radius in place of the central disk coefficient. Reading the profile restores that coefficient from the radius and the first bin edge. Retain the original profile to label outputs. The total of 13 + K + 2D + 2V(K+101) doubles must fit in `CMI_MAX_INPUT` (8192). Regenerate prepared buffers from the compact profile when upgrading. Supply the expanded length for all further calls. Failure invalidates the output. Validate caller-provided buffer lengths before crossing the ABI.
 
 The parameter vector comprises K convergence values, exterior normalization, power-law slope, velocity depletion factor, then the four calibrations. Allocate up to `CMI_MAX_PARAMETERS` doubles for this vector. A row contains these K+7 values, K projected masses, V spherical masses and D predicted measurements. With velocities off, ignore unused exterior coordinates, spherical masses and velocity predictions. Each cmi_sample call emits 1000 rows. Four streams use the seeds in the [manifest](../testdata/manifest.json), 7200 warmup sweeps and thinning 24.
+
+### Spherical diagnostics
+
+Call `cmi_spherical_mass` with the prepared profile, a K+7 parameter vector and an independent grid of N strictly increasing physical radii in (1e-8, 20) Mpc/h. The lower bound limits the range of scales in the Abel quadrature. N may range from 1 to `CMI_MAX_RADII` (1024). Provide 2N - 1 writable doubles. The first N values give signed enclosed masses in 10^14 solar masses/h. Each remaining value is the outer mass minus the inner mass of one pair of consecutive radii, in the same units.
+
+The calculation uses the continuous cylinder and the supplied exterior slope in equation 25. It checks the parameter priors independently of the lensing and velocity predictions. A negative difference indicates a negative shell mass estimate. A grid can miss a drop between radii, particularly near bin edges. Changing this grid leaves the likelihood and posterior support unchanged.
 
 ### Model options
 
@@ -58,7 +64,7 @@ Combine `CMI_VELOCITIES`, `CMI_FREE_CALIBRATION` and `CMI_EXACT_ANNULI` with bit
 
 ## Scientific assumptions
 
-[Sections IV and V and Appendix A](https://arxiv.org/html/2505.04694v2#S4) motivate the method. The implementation truncates the Abel and potential integrals at 20 Mpc/h, uses 40-point Gauss-Legendre quadrature and interpolates between 101 slope nodes spaced by 0.02. The open slope interval, subcritical lensing checks and positive spherical mass and potential depth at velocity radii restrict posterior support. These choices and the numerical sampling schedule can affect comparisons with published estimates.
+[Sections IV and V and Appendix A](https://arxiv.org/html/2505.04694v2#S4) motivate the method. The implementation truncates the Abel and potential integrals at 20 Mpc/h, uses 40-point Gauss-Legendre quadrature and interpolates between 101 slope nodes spaced by 0.02. When a bound on the interpolation error allows a change of sign, the response is recomputed at the actual slope before checking support. The open slope interval, subcritical lensing checks and positive spherical mass and potential depth at velocity radii restrict posterior support. If the initial profile falls outside support, the sampler makes up to twelve attempts with zero exterior density and successively halved interior densities. This leaves the random sequence and successful starts unchanged. These choices and the numerical sampling schedule can affect comparisons with published estimates.
 
 ## Spherical halo analysis
 
