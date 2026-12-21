@@ -1,0 +1,21 @@
+[package]
+name = "cluster-mass-inversion"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+authors = ["Biglup Labs"]
+license = "Apache-2.0"
+description = "Radial cluster mass predictions from lensing and projected escape velocities"
+repository = "https://github.com/Biglup/cluster-mass-inversion"
+include = [
+    "/build.rs",
+    "/src/*.rs",
+    "/examples/*.rs",
+    "/tests/*.rs",
+    "/README.md",
+    "/vendor/LICENSE",
+    "/vendor/NOTICE",
+    "/vendor/VERSION",
+    "/vendor/lib/**/*.h",
+    "/vendor/lib/src/*.c",
+]
