@@ -20,6 +20,15 @@ def write_manifest(directory):
     (directory / 'SHA256SUMS').write_text(checksums(directory, files))
 
 
+def write_wheel(directory, minor, platform):
+    """Create a wheel with matching filename and metadata tags."""
+    abi = f'cp3{minor}-cp3{minor}'
+    wheel = directory / f'cluster_mass_inversion-{VERSION}-{abi}-{platform}.whl'
+    with zipfile.ZipFile(wheel, 'w') as archive:
+        tags = ''.join(f'Tag: {abi}-{name}\n' for name in platform.split('.'))
+        archive.writestr(f'cluster_mass_inversion-{VERSION}.dist-info/WHEEL', tags)
+
+
 class ReleaseTests(TestCase):
     """Validate the expected CPython and platform matrix independently of the host."""
 
@@ -36,11 +45,7 @@ class ReleaseTests(TestCase):
             for minor in (11, 12, 13):
                 directory = self.root / f'dist-{runner}-3.{minor}'
                 directory.mkdir(parents=True)
-                abi = f'cp3{minor}-cp3{minor}'
-                wheel = directory / f'cluster_mass_inversion-{VERSION}-{abi}-{platform}.whl'
-                with zipfile.ZipFile(wheel, 'w') as archive:
-                    tags = ''.join(f'Tag: {abi}-{name}\n' for name in platform.split('.'))
-                    archive.writestr(f'cluster_mass_inversion-{VERSION}.dist-info/WHEEL', tags)
+                write_wheel(directory, minor, platform)
                 if directory == self.linux:
                     (directory / f'biglup-cluster-mass-inversion-{VERSION}.tgz').write_bytes(b'npm')
                     (directory / f'cluster-mass-inversion-{VERSION}.tar.gz').write_bytes(b'python')
@@ -89,6 +94,16 @@ class ReleaseTests(TestCase):
         wheel, = self.mac.glob('*.whl')
         wheel.rename(wheel.with_name(wheel.name.replace('arm64', 'x86_64')))
         write_manifest(self.mac)
+        with self.assertRaisesRegex(SystemExit, 'Unexpected platform'):
+            self.verify()
+
+    def test_universal_wheel(self):
+        """Reject universal2 even when the filename and embedded tags agree."""
+        directory = self.root / 'dist-macos-15-3.11'
+        wheel, = directory.glob('*.whl')
+        wheel.unlink()
+        write_wheel(directory, 11, 'macosx_11_0_universal2')
+        write_manifest(directory)
         with self.assertRaisesRegex(SystemExit, 'Unexpected platform'):
             self.verify()
 

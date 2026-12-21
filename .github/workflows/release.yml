@@ -89,6 +89,7 @@ jobs:
           if [[ "$RUNNER_OS" == macOS ]]; then
             test "$(uname -m)" = arm64
             export ARCHFLAGS="-arch arm64" MACOSX_DEPLOYMENT_TARGET=11.0
+            export _PYTHON_HOST_PLATFORM=macosx-11.0-arm64
           else
             test "$(uname -m)" = x86_64
           fi
@@ -100,6 +101,15 @@ jobs:
           else
             cp wheels/*.whl dist/
           fi
+      - name: Require arm64-only extensions in the macOS wheel
+        if: runner.os == 'macOS'
+        run: |
+          unzip -qj dist/*.whl '*.so' -d "$RUNNER_TEMP/extensions"
+          for extension in "$RUNNER_TEMP"/extensions/*.so; do
+            architectures="$(lipo -archs "$extension")"
+            echo "$extension contains $architectures"
+            test "$architectures" = arm64
+          done
       - name: Exercise the installed wheel on the build platform
         run: |
           python -m pip install --no-index --no-deps dist/*.whl
