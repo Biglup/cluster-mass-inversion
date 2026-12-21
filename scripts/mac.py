@@ -15,7 +15,7 @@ tracked = set(sp.check_output(['git', 'ls-files', '-z'], cwd=root, text=True).sp
 files = {}
 for pattern in [
         'CMakeLists.txt', 'VERSION', 'README.md', 'README.zh-TW.md', 'MISRA.md', 'LICENSE', 'NOTICE',
-        'docs/*.md', 'docs/figures/profile.svg', 'assets/misra_c.png', '.github/workflows/*.yml',
+        'docs/*.md', 'docs/validation.json', 'docs/figures/profile.svg', 'assets/misra_c.png', '.github/workflows/*.yml',
         'bindings/README.md', 'bindings/rust/README.md', 'bindings/julia/README.md',
         'bindings/rust/examples/*.rs', 'bindings/julia/LICENSE', 'bindings/julia/NOTICE',
         'scripts/tools.Dockerfile', 'scripts/misra/*.py',

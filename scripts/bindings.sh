@@ -21,6 +21,7 @@ PYTHONPATH="$base/site" python3 bindings/python/tests/cosmology.py
 PYTHONPATH="$base/site" python3 bindings/python/tests/halo.py
 PYTHONPATH="$base/site" python3 bindings/python/tests/reference_data.py
 PYTHONPATH="$base/site" python3 bindings/python/examples/predict.py
+PYTHONPATH="$base/site" python3 examples/check_validation.py
 (
   cd bindings/typescript
   tsc --version
