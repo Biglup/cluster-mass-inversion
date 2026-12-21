@@ -1,0 +1,11 @@
+Cluster Mass Inversion
+Copyright 2026 Biglup Labs
+
+Biglup Labs licenses the library and bindings under the Apache License,
+Version 2.0. This license excludes the logo in assets/misra_c.png.
+The MISRA Consortium Limited holds the registered trademarks MISRA,
+MISRA C and the triangular logo.
+
+This independent research implementation draws on Umetsu, Pizzardo, Diaferio
+and Geller (2025), https://doi.org/10.3847/1538-4357/aded91.
+No affiliation with the authors or their institutions is implied.
