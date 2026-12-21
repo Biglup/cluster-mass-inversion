@@ -1,12 +1,14 @@
 # 星系團質量反演
 
-[English](README.md) · [C 介面](lib/include/cmi/cmi.h) · [語言繫結與安裝](#語言繫結與安裝)
+[English](README.md) · [線上實驗室](https://cluster-mass-inversion.biglup.io/) · [各語言範例](https://cluster-mass-inversion.biglup.io/#library) · [C 介面](lib/include/cmi/cmi.h) · [語言繫結與安裝](#語言繫結與安裝)
 
 這套 C11 函式庫用來比較兩種星系團質量估計結果。一種只使用重力透鏡觀測，另一種再加入投影逃逸速度。四種語言的繫結共用同一套 C 核心，可進行前向預測、計算球內質量與宇宙學距離。在 0.1.0 發行版中，後驗取樣與不確定性區間由 Python 與 TypeScript 提供。本開發分支已將取樣、質量區間、共變異數及 NFW 擬合等功能加入 Rust 與 Julia，詳見[各語言功能對照](bindings/README.md#scientific-operations)。
 
 本專案供研究使用，獨立實作了 [Umetsu 等人（2025）](https://doi.org/10.3847/1538-4357/aded91) 的 CLUMI+ 徑向反演方法，並採用 [Umetsu 等人（2016）](https://doi.org/10.3847/0004-637X/821/2/116) 的共變異數計算方法。尚未重現論文中 IllustrisTNG 或 Abell 2261 的結果，也未獲原作者或研究機構背書。
 
 ## 試用合成資料
+
+在[線上實驗室](https://cluster-mass-inversion.biglup.io/#laboratory)中，可用合成資料比較單用重力透鏡與加入逃逸速度後的質量估計結果。另有 Abell 2261 範例，可將四筆已發表的投影質量測量值與球對稱暗物質暈模型比較。
 
 請在 Python 虛擬環境中安裝支援 FITS 的 [PyPI 發行版](https://pypi.org/project/cluster-mass-inversion/0.1.0/)，再從專案根目錄執行範例。
 

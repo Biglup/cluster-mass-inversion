@@ -10,9 +10,11 @@
 <a href="LICENSE"><img alt="Apache License 2.0" src="https://img.shields.io/badge/license-Apache_2.0-365872"></a>
 </p>
 
-[Quick start](#quick-start) · [Bindings](#language-bindings) · [C API](#c-interface) · [Verification](#engineering-and-verification) · [Method](docs/architecture.md)
+[Interactive laboratory](https://cluster-mass-inversion.biglup.io/) · [Quick start](#quick-start) · [Bindings](#language-bindings) · [C API](#c-interface) · [Verification](#engineering-and-verification) · [Method](docs/architecture.md)
 
 ## What can you measure?
+
+[Try the comparison in your browser](https://cluster-mass-inversion.biglup.io/#laboratory) with a synthetic cluster, then [see the code for each language](https://cluster-mass-inversion.biglup.io/#library). The Abell 2261 example uses four published projected masses for a separate comparison with a spherical halo model.
 
 How much does a measurement of galaxy escape velocities change a cluster mass estimate? Fit the same calibrated radial profile twice, once with lensing alone and once with the velocity measurements included. Compare convergence and projected mass in each bin. With dynamics enabled, you can also inspect spherical mass on a separate radial grid.
 
