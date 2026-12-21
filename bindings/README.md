@@ -1,4 +1,10 @@
-# Binding contract
+# Language bindings
+
+[Python](python/README.md) and [TypeScript](typescript/README.md) provide the sampler and posterior summaries. The [0.1.0 research archives](../docs/releases.md) include a Python source distribution, CPython 3.11 to 3.13 wheels for Linux x86_64 and macOS arm64, and an npm tarball with embedded WebAssembly. Registry publication is pending.
+
+[Rust 1.85](rust/README.md) and [Julia 1.10](julia/README.md) provide native interfaces to prepare a profile, predict a single parameter vector, calculate signed spherical masses and evaluate distances. Build each from source and run `bash check.sh` in its binding directory.
+
+## Binding contract
 
 1. Use the [public C umbrella](../lib/include/cmi/cmi.h) or its operation-specific headers. Read native sources in place when building a checkout.
 2. Validate shapes, provenance and units before flattening. Reject unsupported fields such as observational covariance. Never download inputs.

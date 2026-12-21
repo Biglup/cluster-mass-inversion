@@ -22,7 +22,7 @@ In this [synthetic example](testdata/README.md), the fractional convergence erro
 
 **Check the mass profile.** The joint fit includes velocity measurements and requires positive enclosed mass and potential depth at each velocity radius. To isolate the effect of those measurements, use the [control with the same positivity checks](docs/architecture.md#model-options). Enclosed mass still decreases between some adjacent velocity sites in 3,821 of 4,000 joint draws for this profile and 2,302 of 4,000 for the four-channel example. Inspect [signed shell masses](docs/architecture.md#spherical-diagnostics) before interpreting a reconstruction as a physical model.
 
-**Research preview.** This independent implementation of the radial CLUMI+ method follows [Umetsu, Pizzardo, Diaferio and Geller (2025)](https://doi.org/10.3847/1538-4357/aded91) and uses covariance prescriptions from [Umetsu et al. (2016)](https://doi.org/10.3847/0004-637X/821/2/116). The original IllustrisTNG and Abell 2261 results remain [unreplicated here](docs/reference-data.md). No endorsement is implied.
+**Research scope.** This independent implementation of the radial CLUMI+ method follows [Umetsu, Pizzardo, Diaferio and Geller (2025)](https://doi.org/10.3847/1538-4357/aded91) and uses covariance prescriptions from [Umetsu et al. (2016)](https://doi.org/10.3847/0004-637X/821/2/116). The original IllustrisTNG and Abell 2261 results remain [unreplicated here](docs/reference-data.md). No endorsement is implied.
 
 ## How it works
 
@@ -67,16 +67,20 @@ cmake --build build/example
 build/example/cmi_example
 ```
 
-The [C example](examples/predict.c) predicts an escape amplitude of **629.627 km/s** at 2.5 Mpc/h for the two-bin synthetic input. Both binding examples check the same value.
+The [C example](examples/predict.c) predicts an escape amplitude of **629.627 km/s** at 2.5 Mpc/h for the two-bin synthetic input. The Python and TypeScript examples check the same value.
 
 ## Language bindings
 
-Download **checked-packages** from a successful [Binding packages run](https://github.com/Biglup/cluster-mass-inversion/actions/workflows/release.yml). Unzip it, verify the files with `sha256sum -c SHA256SUMS` and install the local archive. The registry columns link to the intended destinations after publication. Both packages are currently previews.
+The **0.1.0 research release** is prepared for PyPI and npm. Neither package has been published. Download **checked-packages** from a successful [Binding packages run](https://github.com/Biglup/cluster-mass-inversion/actions/workflows/release.yml), unzip it and [verify the checksums](docs/releases.md#verify-the-archives) before installing. For a local wheel install, first install CFFI, NumPy and SciPy in a virtual environment.
 
 | Binding | Install from the extracted artifact | Registry after release | Runnable example |
 | --- | --- | --- | --- |
-| [Python / CFFI](bindings/python/README.md) | `python3 -m pip install python/*.tar.gz` | [PyPI · cluster-mass-inversion](https://pypi.org/project/cluster-mass-inversion/) | [predict.py](bindings/python/examples/predict.py) |
-| [TypeScript / WebAssembly](bindings/typescript/README.md) | `npm install ./npm/*.tgz` | [npm · @biglup/cluster-mass-inversion](https://www.npmjs.com/package/@biglup/cluster-mass-inversion) | [predict.mjs](bindings/typescript/examples/predict.mjs) |
+| [Python / CFFI](bindings/python/README.md) | `python3 -m pip install --no-index --find-links=python --only-binary=:all: cluster-mass-inversion==0.1.0` | [PyPI · cluster-mass-inversion](https://pypi.org/project/cluster-mass-inversion/) | [predict.py](bindings/python/examples/predict.py) |
+| [TypeScript / WebAssembly](bindings/typescript/README.md) | `npm install ./npm/biglup-cluster-mass-inversion-0.1.0.tgz` | [npm · @biglup/cluster-mass-inversion](https://www.npmjs.com/package/@biglup/cluster-mass-inversion) | [predict.mjs](bindings/typescript/examples/predict.mjs) |
+
+The workflow builds CPython 3.11, 3.12 and 3.13 wheels on Linux x86_64 and macOS arm64. Other platforms can build the source archive with a C11 compiler and Python development headers.
+
+The [Rust 1.85](bindings/rust/README.md) and [Julia 1.10](bindings/julia/README.md) bindings support profile preparation, forward prediction, spherical masses and distances. Build them from source. Use Python or TypeScript for posterior sampling.
 
 <details>
 <summary><b>Python · inspect chains and convergence</b></summary>
@@ -147,4 +151,4 @@ Include [cmi/cmi.h](lib/include/cmi/cmi.h), use `find_package(cmi CONFIG REQUIRE
 
 ## License
 
-Biglup Labs distributes the C library and both bindings under the [Apache License 2.0](LICENSE). Each package includes the license and [attribution notices](NOTICE).
+Biglup Labs distributes the C library and its bindings under the [Apache License 2.0](LICENSE). Each package includes the license and [attribution notices](NOTICE).

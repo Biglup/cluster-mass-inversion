@@ -1,0 +1,19 @@
+name = "ClusterMassInversion"
+uuid = "6a99032c-f0f1-4830-9a31-a2dcffc741b4"
+version = "0.1.0"
+authors = ["Angel Castillo <angel.castillob@protonmail.com>"]
+license = "Apache-2.0"
+
+[deps]
+Downloads = "f43a241f-c20a-4ad4-852c-f6b1247861c6"
+Libdl = "8f399da3-3557-5675-b5ff-fb832c97cbdb"
+SHA = "ea8e919c-243c-51af-8825-aaa63cd721ce"
+
+[compat]
+julia = "1.10"
+
+[extras]
+Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
+
+[targets]
+test = ["Test"]

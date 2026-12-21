@@ -42,7 +42,7 @@ class SourceDistribution(sdist):
 
 prepare_notices()
 setup(name='cluster-mass-inversion',
-      version=(ROOT / 'VERSION').read_text().strip() + '.dev2',
+      version=(ROOT / 'VERSION').read_text().strip(),
       description='Radial cluster mass inversion using lensing and escape velocities',
       author='Biglup Labs',
       url='https://github.com/Biglup/cluster-mass-inversion',
