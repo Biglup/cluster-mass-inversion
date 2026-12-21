@@ -29,6 +29,7 @@ static double scatter[CMI_NFW_MAX_BINS + (4 * CMI_MAX_MULTIPOLES)];
 static double input[(CMI_MAX_PARAMETERS * CMI_MAX_PARAMETERS) + (2 * CMI_NFW_MAX_BINS * CMI_NFW_MAX_BINS)];
 static double output[CMI_KEEP * CMI_MAX_ROW];
 static double parameters[CMI_MAX_PARAMETERS];
+static double radii[CMI_MAX_RADII];
 static int    expanded_length;
 
 /* PUBLIC FUNCTIONS *************************************************************/
@@ -70,6 +71,18 @@ projected(int parameter_count, int flags)
   }
 
   return status;
+}
+
+double*
+radius_buffer(void)
+{
+  return radii;
+}
+
+int
+evaluate_spherical(int parameter_count, int size)
+{
+  return cmi_spherical_mass(input, expanded_length, parameters, parameter_count, radii, size, output, (2 * CMI_MAX_RADII) - 1);
 }
 
 int

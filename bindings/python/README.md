@@ -36,13 +36,20 @@ Each ratio compares posterior standard deviations in the same bin. Inspect rank-
 | `load(path)` | Read a JSON profile or a LENSPROF 1 FITS table. |
 | `prepare(profile)` | Validate dimensions and precompute the response matrices. |
 | `predict(profile, parameters, *, velocities=True, exact_annuli=False)` | Evaluate one point. See the runnable [two-bin example](examples/predict.py). |
-| `fit(profile, *, velocities=True, keep_draws=False, exact_annuli=False, physical_only=False, fixed_depletion=False)` | Estimate parameters, covariance, projected masses and optional dynamical masses. |
+| `spherical_mass(profile, parameters, radii)` | Evaluate signed enclosed and adjacent shell masses for one prediction vector. |
+| `fit(profile, *, velocities=True, keep_draws=False, exact_annuli=False, physical_only=False, fixed_depletion=False, mass_radii=None)` | Estimate parameters, covariance, projected masses and optional dynamical masses. |
 | `score(result, truth)` | Evaluate relative absolute profile error and fractional uncertainty against a known truth vector. |
 | `velocity_error(amplitude, error, *, includes_projection)` | Return one final standard error in km/s. |
 
 Only calibrated radial profiles with independent measurement errors are supported. Supply the velocity channel for both runs. The included examples are synthetic. See the [method paper](https://arxiv.org/abs/2505.04694).
 
 Supply finite real numbers in the profile units. Convert quantities explicitly before passing them to the binding. Masked values, unit-bearing inputs and boolean measurements are rejected even inside pairs. Use booleans for all switches. Grids and parameter vectors must be one-dimensional. For K bins, supply K convergence values followed by exterior normalization, slope, depletion and the four calibrations.
+
+## Check signed spherical masses
+
+Use `fit(profile, mass_radii=[2.5, 3., 4.])` to add `mass_bands` to a fit with velocities enabled. Supply 1 to 1024 increasing radii in (1e-8, 20) Mpc/h. Bands use the actual exterior slope of each draw. The joint result always includes `velocity_diagnostics` from the stored masses at the velocity sites. Both summaries give the 16th, 50th and 84th percentiles by radius and the fractions of draws with negative masses or declining enclosed mass. Inspect `any_drop_fraction` for the whole grid and `drop_fraction` for individual shells.
+
+The [spherical diagnostics](https://github.com/Biglup/cluster-mass-inversion/blob/main/docs/architecture.md#spherical-diagnostics) flag masses and differences below -1e-9 in units of 10^14 solar masses/h. They leave the likelihood and signed values unchanged.
 
 ## Compare fits on the same dynamical support
 

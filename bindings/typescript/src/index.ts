@@ -6,7 +6,9 @@
 
 /* INCLUDES ******************************************************************/
 
-import { DRAWS_PER_CHAIN, SEEDS, TOTAL_DRAWS, sampleCovariance, summarize } from './diagnostics.js';
+import {
+  DRAWS_PER_CHAIN, MASS_TOLERANCE, SEEDS, TOTAL_DRAWS, massBands, sampleCovariance, summarize,
+} from './diagnostics.js';
 import { wasm } from './wasm.js';
 
 /* CONSTANTS *****************************************************************/
@@ -20,6 +22,7 @@ const MAX_BINS = 64;
 const MAX_PROJECTION_BINS = 8192;
 const NFW_DIAGNOSTICS = 8;
 const MAX_VELOCITIES = 32;
+const MAX_RADII = 1024;
 const CALIBRATION_PARAMETERS = 4;
 const DYNAMICAL_PARAMETERS = 3;
 const MAX_PARAMETERS = MAX_BINS + CALIBRATION_PARAMETERS + DYNAMICAL_PARAMETERS;
@@ -71,6 +74,8 @@ export interface FitOptions extends AnnularOptions {
   physicalOnly?: boolean;
   /** Hold the depletion factor at seven. */
   fixedDepletion?: boolean;
+  /** Request signed mass bands on an independent grid in Mpc/h. */
+  massRadii?: number[] | Float64Array;
 }
 
 /** Buffers and calls exported by one instance of the WebAssembly bridge. */
@@ -91,6 +96,8 @@ interface Core {
   parameter_buffer(): number;
   prepare(length: number): number;
   projected(count: number, flags: number): number;
+  radius_buffer(): number;
+  evaluate_spherical(count: number, size: number): number;
   solve(flags: number, seed: number, stream: number, thin: number): number;
 }
 
@@ -100,6 +107,7 @@ interface Prepared {
   width: number;
   bins: number;
   velocities: number;
+  velocityRadii: number[];
   parameters: number;
 }
 
@@ -112,6 +120,25 @@ export interface Estimate {
   split: number | null;
 }
 
+/** Signed enclosed and adjacent shell masses in 10^14 solar masses/h. */
+export interface SphericalMass {
+  radii: number[];
+  mass: number[];
+  shell_mass: number[];
+  negative_mass: boolean[];
+  drop: boolean[];
+}
+
+/** Marginal 16th, 50th and 84th percentiles and fractions of affected joint draws. */
+export interface MassBands {
+  radii: number[];
+  quantiles: [number, number, number][];
+  negative_fraction: number[];
+  drop_fraction: number[];
+  any_negative_fraction: number;
+  any_drop_fraction: number;
+}
+
 /** Posterior summaries for one choice of likelihood channels. */
 export interface Fit {
   density: Estimate[];
@@ -119,6 +146,8 @@ export interface Fit {
   covariance?: number[][];
   mass: Estimate[];
   sphere: Estimate[] | null;
+  velocity_diagnostics?: MassBands | null;
+  mass_bands?: MassBands | null;
   parameters: number;
   maxSplit: number;
   F: Estimate | null;
@@ -285,14 +314,14 @@ function optionFlag(value: boolean | undefined, flag: number): number {
 
 /** Apply the annular convention to both branches and the dynamical controls only to joint fits. */
 function modelFlags(profile: Profile, options: FitOptions, sampling = false): { lens: number; joint: number } {
-  const keys = sampling ? ['exactAnnuli', 'physicalOnly', 'fixedDepletion'] : ['exactAnnuli'];
+  const keys = sampling ? ['exactAnnuli', 'physicalOnly', 'fixedDepletion', 'massRadii'] : ['exactAnnuli'];
   if (
     !options ||
     typeof options !== 'object' ||
     Array.isArray(options) ||
     Object.getOwnPropertyNames(options).some((key) => !keys.includes(key))
   ) {
-    throw new TypeError('Expected boolean model options');
+    throw new TypeError('Invalid model options');
   }
 
   const lens = (profile.fixed ? 0 : FREE_CALIBRATION) | optionFlag(options.exactAnnuli, EXACT_ANNULI);
@@ -339,7 +368,8 @@ async function prepare(profile: Profile): Promise<Prepared> {
   const observations = apertures + 2 * (bins - apertures - 1) + velocities;
   const width = parameters + bins + velocities + observations;
 
-  return { lib, width, bins, velocities, parameters };
+  const velocityRadii = input.slice(input.length - velocities);
+  return { lib, width, bins, velocities, parameters, velocityRadii };
 }
 
 /** Retain each chain before the next native call reuses the output buffer. */
@@ -375,8 +405,47 @@ function activeParameters(summary: Estimate[], input: Prepared, flags: number): 
   return active;
 }
 
+/** Validate and copy independent radii before sampling or invoking callbacks. */
+function massGrid(radii: number[] | Float64Array): number[] {
+  const grid = vector(radii, MAX_RADII);
+  if (grid.some((r, i) => r <= (i ? grid[i - 1] : 1e-8) || r >= 20)) {
+    throw new RangeError('Invalid spherical mass radii');
+  }
+  return grid;
+}
+
+/** Reuse one grid and native output view until the next evaluation. */
+function sphericalEvaluator(input: Prepared, radii: number[]) {
+  const { lib, parameters } = input;
+  const grid = new Float64Array(lib.memory.buffer, lib.radius_buffer(), radii.length);
+  const values = new Float64Array(lib.memory.buffer, lib.parameter_buffer(), parameters);
+  const output = new Float64Array(lib.memory.buffer, lib.draw_buffer(), 2 * radii.length - 1);
+  grid.set(radii);
+
+  return (row: number[] | Float64Array): Float64Array => {
+    if (row.length !== parameters) throw new RangeError('Invalid parameters');
+    values.set(row);
+    check(lib.evaluate_spherical(parameters, radii.length));
+    return output;
+  };
+}
+
+/** Use each retained exterior slope and preserve row order for adjacent shell diagnostics. */
+function derivedBands(input: Prepared, draws: Float64Array, radii: number[]): MassBands {
+  const evaluate = sphericalEvaluator(input, radii);
+  const mass = new Float64Array(TOTAL_DRAWS * radii.length);
+
+  for (let row = 0; row < TOTAL_DRAWS; row++) {
+    const start = row * input.width;
+    const output = evaluate(draws.subarray(start, start + input.parameters));
+    mass.set(output.subarray(0, radii.length), row * radii.length);
+  }
+
+  return massBands(radii, mass, radii.length, 0);
+}
+
 /** Select masses and predicted channels for one likelihood. */
-function run(input: Prepared, flags: number, tick: (done: number) => void): Fit {
+function run(input: Prepared, flags: number, tick: (done: number) => void, radii?: number[]): Fit {
   const { width, bins, velocities, parameters } = input;
   const draws = sample(input, flags, tick);
   const summary = Array.from({ length: width }, (_, column) => summarize(draws, width, column));
@@ -391,6 +460,8 @@ function run(input: Prepared, flags: number, tick: (done: number) => void): Fit 
     covariance: sampleCovariance(draws, width, bins),
     mass: summary.slice(parameters, sphericalStart),
     sphere: joint ? summary.slice(sphericalStart, channelStart) : null,
+    velocity_diagnostics: joint ? massBands(input.velocityRadii, draws, width, sphericalStart) : null,
+    mass_bands: joint && radii ? derivedBands(input, draws, radii) : null,
     parameters: active.length,
     maxSplit: Math.max(...active.map((estimate) => estimate.split as number)),
     F: joint ? summary[bins + DYNAMICAL_PARAMETERS - 1] : null,
@@ -572,6 +643,26 @@ export async function predict(
   return new Float64Array(lib.memory.buffer, lib.draw_buffer(), width).slice();
 }
 
+/** Evaluate signed masses for a full prediction vector, flagging values below -1e-9. */
+export async function sphericalMass(
+  profile: Profile,
+  parameters: number[] | Float64Array,
+  radii: number[] | Float64Array,
+): Promise<SphericalMass> {
+  const grid = massGrid(radii);
+  const values = vector(parameters, MAX_PARAMETERS);
+  const input = await prepare(profile);
+  const output = sphericalEvaluator(input, grid)(values);
+  const mass = Array.from(output.subarray(0, grid.length));
+  const shell_mass = Array.from(output.subarray(grid.length));
+
+  return {
+    radii: grid, mass, shell_mass,
+    negative_mass: mass.map((value) => value < -MASS_TOLERANCE),
+    drop: shell_mass.map((value) => value < -MASS_TOLERANCE),
+  };
+}
+
 /** Fit both likelihoods with the same annular convention. Report each completed chain. */
 export async function fit(
   profile: Profile,
@@ -579,9 +670,10 @@ export async function fit(
   options: FitOptions = {},
 ): Promise<{ lens: Fit; joint: Fit }> {
   const { lens, joint } = modelFlags(profile, options, true);
+  const radii = options.massRadii === undefined ? undefined : massGrid(options.massRadii);
   const input = await prepare(profile);
 
-  return { lens: run(input, lens, tick), joint: run(input, joint, tick) };
+  return { lens: run(input, lens, tick), joint: run(input, joint, tick, radii) };
 }
 
 /** Return relative absolute profile error and fractional uncertainty against independent truth (Eq. 40). */

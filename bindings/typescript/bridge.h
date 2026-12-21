@@ -51,6 +51,14 @@ int prepare(int input_length);
  */
 int projected(int parameter_count, int flags);
 /**
+ * \brief Address of the independent spherical mass grid in Mpc/h.
+ */
+double* radius_buffer(void);
+/**
+ * \brief Write signed enclosed masses followed by adjacent shell masses.
+ */
+int evaluate_spherical(int parameter_count, int size);
+/**
  * \brief Fill the output workspace with a single seeded chain.
  */
 int solve(int flags, uint32_t seed, int stream, int thin);

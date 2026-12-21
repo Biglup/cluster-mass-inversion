@@ -6,13 +6,14 @@
 
 /* INCLUDES ******************************************************************/
 
-import type { Estimate } from './index.js';
+import type { Estimate, MassBands } from './index.js';
 
 /* CONSTANTS *****************************************************************/
 
 export const SEEDS = [19321, 53239, 81929, 114283];
 export const DRAWS_PER_CHAIN = 1000;
 export const TOTAL_DRAWS = SEEDS.length * DRAWS_PER_CHAIN;
+export const MASS_TOLERANCE = 1e-9;
 const SPLITS_PER_CHAIN = 2;
 const SPLIT_LENGTH = DRAWS_PER_CHAIN / SPLITS_PER_CHAIN;
 const SPLIT_COUNT = SEEDS.length * SPLITS_PER_CHAIN;
@@ -132,4 +133,48 @@ export function sampleCovariance(draws: Float64Array, width: number, bins: numbe
   }
 
   return covariance;
+}
+
+/** Count signs on each original row before sorting marginal mass samples. */
+export function massBands(
+  radii: number[],
+  draws: Float64Array,
+  width: number,
+  start: number,
+): MassBands {
+  const negative = new Uint8Array(TOTAL_DRAWS);
+  const drops = new Uint8Array(TOTAL_DRAWS);
+  const negative_fraction: number[] = [];
+  const drop_fraction: number[] = [];
+  const quantiles: MassBands['quantiles'] = [];
+  const series = new Float64Array(TOTAL_DRAWS);
+
+  for (let column = 0; column < radii.length; column++) {
+    let negativeCount = 0;
+    let dropCount = 0;
+
+    for (let row = 0; row < TOTAL_DRAWS; row++) {
+      const index = row * width + start + column;
+      series[row] = draws[index];
+      if (series[row] < -MASS_TOLERANCE) {
+        negative[row] = 1;
+        negativeCount++;
+      }
+      if (column > 0 && series[row] - draws[index - 1] < -MASS_TOLERANCE) {
+        drops[row] = 1;
+        dropCount++;
+      }
+    }
+
+    negative_fraction.push(negativeCount / TOTAL_DRAWS);
+    if (column > 0) drop_fraction.push(dropCount / TOTAL_DRAWS);
+    series.sort();
+    quantiles.push([quantile(series, 0.16), quantile(series, 0.5), quantile(series, 0.84)]);
+  }
+
+  return {
+    radii, quantiles, negative_fraction, drop_fraction,
+    any_negative_fraction: negative.reduce((sum, flag) => sum + flag, 0) / TOTAL_DRAWS,
+    any_drop_fraction: drops.reduce((sum, flag) => sum + flag, 0) / TOTAL_DRAWS,
+  };
 }

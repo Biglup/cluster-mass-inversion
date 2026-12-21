@@ -34,6 +34,7 @@ Use the calibrated JSON object in `testdata/weak.json` to start. Supply finite, 
 | Function | Result |
 | --- | --- |
 | `predict(profile, parameters, velocities = true, options = {})` | A copied Float64Array containing parameters, masses and predictions. Velocities default to enabled. |
+| `sphericalMass(profile, parameters, radii)` | Signed enclosed and adjacent shell masses for one prediction vector. |
 | `fit(profile, tick?, options?)` | Both estimates, with per-bin centers, standard deviations, intervals and basic split R-hat. |
 | `score(result, truth)` | A pair containing relative absolute profile error and fractional uncertainty. |
 | `velocityError(amplitude, error, includesProjection)` | A final standard error in km/s. |
@@ -60,6 +61,12 @@ console.log(velocityError(600, 50, false), velocityError(600, 130, true));
 The optional second argument of `fit` reports completed chains from 1 to 4 for lensing, then 5 to 8 for the joint fit. Use `fit(profile, undefined, options)` to skip the callback. Each `split` compares eight half-chains of 500 untransformed draws. `maxSplit` uses only active parameters. Python additionally computes rank-normalized and folded R-hat and bulk effective sample sizes.
 
 A constant half-chain in any sampled parameter causes the fit to reject. If the median absolute deviation vanishes, the reported location is the median. Use booleans for all switches, including the third argument of `predict`.
+
+## Check signed spherical masses
+
+Use `fit(profile, undefined, { massRadii: [2.5, 3, 4] })` to add `mass_bands` to the joint fit. Supply 1 to 1024 increasing radii in (1e-8, 20) Mpc/h. Bands use the actual exterior slope of each draw. The joint result always includes `velocity_diagnostics` from the stored masses at the velocity sites. Both summaries give the 16th, 50th and 84th percentiles by radius and the fractions of draws with negative masses or declining enclosed mass. Inspect `any_drop_fraction` for the whole grid and `drop_fraction` for individual shells.
+
+The [spherical diagnostics](https://github.com/Biglup/cluster-mass-inversion/blob/main/docs/architecture.md#spherical-diagnostics) flag masses and differences below -1e-9 in units of 10^14 solar masses/h. They leave the likelihood and signed values unchanged.
 
 ## Compare fits on the same dynamical support
 

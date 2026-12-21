@@ -51,6 +51,17 @@ Call `cmi_spherical_mass` with the prepared profile, a K+7 parameter vector and 
 
 The calculation uses the continuous cylinder and the supplied exterior slope in equation 25. It checks the parameter priors independently of the lensing and velocity predictions. A negative difference indicates a negative shell mass estimate. A grid can miss a drop between radii, particularly near bin edges. Changing this grid leaves the likelihood and posterior support unchanged.
 
+| Operation | Python | TypeScript |
+| --- | --- | --- |
+| Evaluate one vector | `spherical_mass(profile, parameters, radii)` | `sphericalMass(profile, parameters, radii)` |
+| Request independent mass bands | `fit(profile, mass_radii=radii)` | `fit(profile, undefined, { massRadii: radii })` |
+
+Both point evaluations return `radii`, `mass`, `shell_mass`, `negative_mass` and `drop`. The two flags mark an enclosed mass or shell mass strictly below -1e-9 in the reported units. This absolute tolerance keeps roundoff out of the counts. All signed values, including smaller decreases, remain available.
+
+With dynamics enabled, `velocity_diagnostics` summarizes the stored masses at the velocity radii. These reflect the sampler's slope interpolation and support checks. The optional `mass_bands` uses equation 25 at each retained draw's actual slope, even when its grid coincides with the velocity radii. The two sets of masses can therefore differ slightly. Lensing alone leaves the exterior parameters inactive, so both summaries are absent (Python `None`, TypeScript `null`). Python rejects a request for independent bands with velocities disabled.
+
+Each summary gives `radii` and one row of `quantiles` per radius (16th, 50th and 84th percentiles). The `negative_fraction` vector counts flagged masses by radius and `drop_fraction` counts flagged differences by shell. For a single radius the shell vector is empty. The scalars `any_negative_fraction` and `any_drop_fraction` count each affected draw once, even if several sites are flagged. All fractions use all retained draws, including repeated states. They describe a sampled profile on a particular grid. A decline in marginal centers is a different statistic.
+
 ### Model options
 
 Combine `CMI_VELOCITIES`, `CMI_FREE_CALIBRATION` and `CMI_EXACT_ANNULI` with bitwise OR as needed. With no flags set, the model uses lensing only and the discrete estimator. Without `CMI_FREE_CALIBRATION`, `cmi_sample` holds the calibrations at their interval midpoints. The flag has no effect on `cmi_predict`. Python enables velocities by default and TypeScript fits both likelihoods.

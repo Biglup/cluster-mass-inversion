@@ -26,6 +26,7 @@ _DEFAULT_BINS = 15
 _SPLITS_PER_CHAIN = 2
 _BLOM_OFFSET = .375
 _BIWEIGHT_TUNING = 6
+MASS_TOLERANCE = 1.e-9
 _QUANTILES = (.16, .5, .84)
 _ERRORS = {
     lib.CMI_INVALID: 'Invalid profile or parameter vector',
@@ -203,6 +204,43 @@ def predict(x, z, flags):
                            flags, _ptr(row), row.size))
 
     return row
+
+
+def mass_grid(radii):
+    """Check an independent physical grid before allocating buffers or sampling."""
+    grid = numbers(radii, 'mass radii')
+    if (grid.ndim != 1 or not 1 <= grid.size <= lib.CMI_MAX_RADII
+            or grid[0] <= 1.e-8 or grid[-1] >= 20 or np.any(np.diff(grid) <= 0)):
+        raise ValueError('Check spherical mass radii')
+    return grid.copy()
+
+
+def spherical(x, parameters, radii):
+    """Evaluate complete native rows with a shared grid and one C output workspace."""
+    count = dimensions(x)[0] + EXTRA_PARAMETERS
+    if parameters.ndim != 2 or parameters.shape[1] < count:
+        raise ValueError('Incomplete parameter rows')
+
+    mass = np.empty((len(parameters), len(radii)))
+    output = np.empty(2 * len(radii) - 1)
+    profile, grid, workspace = _ptr(x), _ptr(radii), _ptr(output)
+
+    for index, row in enumerate(parameters):
+        _check(lib.cmi_spherical_mass(profile, len(x), _ptr(row), count, grid, len(radii),
+                                      workspace, len(output)))
+        mass[index] = output[:len(radii)]
+
+    return mass
+
+
+def mass_bands(radii, mass):
+    """Pool signed masses and count affected draws before taking marginal quantiles."""
+    negative = mass < -MASS_TOLERANCE
+    drops = np.diff(mass, axis=1) < -MASS_TOLERANCE
+    return dict(radii=radii, quantiles=np.quantile(mass, _QUANTILES, axis=0).T,
+                negative_fraction=negative.mean(axis=0), drop_fraction=drops.mean(axis=0),
+                any_negative_fraction=negative.any(axis=1).mean(),
+                any_drop_fraction=drops.any(axis=1).mean())
 
 
 def run(x, flags, thin):

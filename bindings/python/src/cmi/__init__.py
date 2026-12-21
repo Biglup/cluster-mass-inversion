@@ -249,11 +249,13 @@ def velocity_error(amplitude, error, *, includes_projection):
 
 
 def fit(profile, *, velocities=True, keep_draws=False, exact_annuli=False,
-        physical_only=False, fixed_depletion=False):
+        physical_only=False, fixed_depletion=False, mass_radii=None):
     """Fit a profile with final errors and optional exact annular lensing integrals.
 
     With dynamics enabled, physical_only retains positivity checks but omits
     velocity residuals. fixed_depletion holds the depletion factor at seven.
+    velocity_diagnostics summarizes the sampled masses. Optional mass_radii
+    in Mpc/h request separate signed mass_bands at the actual exterior slopes.
     """
     if not isinstance(keep_draws, bool):
         raise ValueError('Specify keep_draws as a boolean')
@@ -263,9 +265,25 @@ def fit(profile, *, velocities=True, keep_draws=False, exact_annuli=False,
     packed = prepare(profile)
     bins, _, velocity_count = core.dimensions(packed)
     flags = _flags(profile, velocities, exact_annuli, physical_only, fixed_depletion)
-    chains = core.run(packed, flags, _THINNING)
+    if mass_radii is not None:
+        if not velocities:
+            raise ValueError('Spherical bands require velocities')
+        mass_radii = core.mass_grid(mass_radii)
 
-    return _fit_result(chains, bins, velocity_count, flags, keep_draws)
+    chains = core.run(packed, flags, _THINNING)
+    result = _fit_result(chains, bins, velocity_count, flags, keep_draws)
+    result['velocity_diagnostics'] = None
+    result['mass_bands'] = None
+    if velocities:
+        rows = chains.reshape(-1, chains.shape[-1])
+        start = 2 * bins + core.EXTRA_PARAMETERS
+        radii = np.array(profile['velocity_radii'], dtype=float)
+        result['velocity_diagnostics'] = core.mass_bands(radii, rows[:, start:start + velocity_count])
+        if mass_radii is not None:
+            mass = core.spherical(packed, rows, mass_radii)
+            result['mass_bands'] = core.mass_bands(mass_radii, mass)
+
+    return result
 
 
 def score(fit_result, truth):
@@ -298,3 +316,24 @@ def predict(profile, parameters, *, velocities=True, exact_annuli=False):
 
     flags = _flags(profile, velocities, exact_annuli)
     return core.predict(prepare(profile), parameters, flags)
+
+
+def spherical_mass(profile, parameters, radii):
+    """Return signed enclosed and adjacent shell masses in 10^14 solar masses/h.
+
+    Supply the full prediction vector and increasing radii in (1e-8, 20) Mpc/h.
+    Negative mass and drop flags use an absolute tolerance of 1e-9.
+    """
+    if not isinstance(profile, dict):
+        profile = load(profile)
+
+    packed = prepare(profile)
+    values = core.numbers(parameters, 'parameters')
+    if values.shape != (core.dimensions(packed)[0] + core.EXTRA_PARAMETERS,):
+        raise ValueError('Check parameter vector shape')
+
+    grid = core.mass_grid(radii)
+    mass = core.spherical(packed, values[None, :], grid)[0]
+    shell = np.diff(mass)
+    return dict(radii=grid, mass=mass, shell_mass=shell,
+                negative_mass=mass < -core.MASS_TOLERANCE, drop=shell < -core.MASS_TOLERANCE)
