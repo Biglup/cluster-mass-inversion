@@ -6,7 +6,7 @@ Evaluate calibrated radial lensing and escape velocity profiles with the C11 mod
 
 Use Rust 1.85 or newer on Linux or macOS with a native C11 compiler and archiver. The crate has no Cargo dependencies. Set `CC` and `AR` to override the `cc` and `ar` executables.
 
-From the crate directory, run the [two-bin example](examples/predict.rs).
+In an existing Cargo project, run `cargo add cluster-mass-inversion@=0.1.0` to use the [crates.io release](https://crates.io/crates/cluster-mass-inversion/0.1.0). To try the [two-bin example](examples/predict.rs) from a checkout, run the following command in `bindings/rust`.
 
 ```sh
 cargo run --offline --example predict

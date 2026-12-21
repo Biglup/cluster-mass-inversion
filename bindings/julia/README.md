@@ -6,11 +6,11 @@
 
 Use Julia 1.10 or later and a GCC-compatible C11 compiler on Linux or macOS. The build uses `cc` by default. Set `CC` to the compiler executable to change it. Only Julia standard libraries are required.
 
-Install the package from a Git revision containing the Julia subdirectory. In a Julia project, run
+Install the package from the signed release tag in a Julia project. This works independently of the [General registration request](https://github.com/JuliaRegistries/General/pull/181570).
 
 ```julia
 using Pkg
-Pkg.add(url="https://github.com/Biglup/cluster-mass-inversion.git", subdir="bindings/julia")
+Pkg.add(url="https://github.com/Biglup/cluster-mass-inversion.git", subdir="bindings/julia", rev="v0.1.0")
 Pkg.build("ClusterMassInversion")
 ```
 

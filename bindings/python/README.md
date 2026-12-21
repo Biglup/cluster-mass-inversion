@@ -6,7 +6,7 @@ Fit calibrated radial lensing profiles with or without projected escape velociti
 
 ## Install from PyPI
 
-If version 0.1.0 is available on PyPI, install it in a virtual environment. Omit `[fits]` if you do not need Astropy.
+Install version 0.1.0 in a virtual environment. Omit `[fits]` if you do not need Astropy.
 
 ```sh
 python3 -m pip install "cluster-mass-inversion[fits]==0.1.0"

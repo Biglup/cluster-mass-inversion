@@ -18,9 +18,9 @@ How much does a measurement of galaxy escape velocities change a cluster mass es
 
 ![Eleven synthetic bins. Joint and lensing-only estimates overlap closely and depart from the known input in several bins. Posterior spread decreases by 14 percent in the outermost bin.](docs/figures/profile.svg)
 
-In this [synthetic example](testdata/README.md), the fractional convergence error falls from **0.3431 to 0.3343**. The upper panel offsets the markers for legibility. Both fits use identical radii. The lower panel shows the percent decrease in posterior standard deviation, 100 × (1 − σ joint / σ lensing). Spread decreases in eight bins and increases in three. In the last bin a **14.0% decrease in σ** corresponds to a **16.2% increase in 1/σ**. [Regenerate the chart](examples/profile_figure.py) with the installed Python binding.
+In this [synthetic example](testdata/README.md), the fractional convergence error ([Eq. 40](https://arxiv.org/html/2505.04694v2#S5.SS6)) falls from **0.3431 to 0.3343**. The upper panel offsets the markers for legibility. Both fits use identical radii. The lower panel shows the percent decrease in posterior standard deviation, 100 × (1 − σ joint / σ lensing). Spread decreases in eight bins and increases in three. In the last bin a **14.0% decrease in σ** corresponds to a **16.2% increase in 1/σ**. [Regenerate the chart](examples/profile_figure.py) with the installed Python binding.
 
-**Check the mass profile.** The joint fit includes velocity measurements and requires positive enclosed mass and potential depth at each velocity radius. To isolate the effect of those measurements, use the [control with the same positivity checks](docs/architecture.md#model-options). Enclosed mass still decreases between some adjacent velocity sites in 3,821 of 4,000 joint draws for this profile and 2,302 of 4,000 for the four-channel example. Inspect [signed shell masses](docs/architecture.md#spherical-diagnostics) before interpreting a reconstruction as a physical model.
+**Check the mass profile.** The joint fit includes velocity measurements and requires positive enclosed mass and potential depth at each velocity radius. The chart reflects both changes. To isolate the effect of the velocity residuals, use the [control with the same positivity checks](docs/architecture.md#model-options). Enclosed mass still decreases between some adjacent velocity sites in [3,821 of 4,000 joint draws](docs/assurance.md#posterior-summaries) for this profile and 2,302 of 4,000 for the four-channel example. Inspect [signed shell masses](docs/architecture.md#spherical-diagnostics) before interpreting a reconstruction as a physical model.
 
 **Research scope.** This independent implementation of the radial CLUMI+ method follows [Umetsu, Pizzardo, Diaferio and Geller (2025)](https://doi.org/10.3847/1538-4357/aded91) and uses covariance prescriptions from [Umetsu et al. (2016)](https://doi.org/10.3847/0004-637X/821/2/116). The original IllustrisTNG and Abell 2261 results remain [unreplicated here](docs/reference-data.md). No endorsement is implied.
 
@@ -37,7 +37,7 @@ flowchart LR
     S --> B["Uncertainties and diagnostics"]
 ```
 
-Python and TypeScript call the same C functions. Input consists of calibrated aperture masses, reduced tangential shear, magnification counts and projected escape amplitudes with independent errors. The current format requires a velocity channel even for the lensing-only comparison. FITS support covers the project's LENSPROF 1 tables. Image reduction, source selection and two-dimensional sky mapping are separate tasks.
+The four bindings share a C11 core. A calibrated profile can include aperture masses, reduced tangential shear, magnification counts and projected escape amplitudes. The likelihood assumes independent measurement errors. The current format requires a velocity channel even for the lensing-only comparison. FITS support covers the project's LENSPROF 1 tables. Image reduction, source selection and two-dimensional sky mapping are separate tasks.
 
 A [spherical NFW fit](docs/halo.md) estimates mass and concentration from the reconstructed convergence. Choose a conditional least-squares estimate or marginalized posterior intervals under log-uniform priors. Both hold the covariance fixed. Supply critical densities and two covariance matrices for large-scale structure and intrinsic scatter, or [compute the matrices](docs/scatter.md) from convergence power spectra and an explicit scatter model.
 
@@ -67,20 +67,163 @@ cmake --build build/example
 build/example/cmi_example
 ```
 
-The [C example](examples/predict.c) predicts an escape amplitude of **629.627 km/s** at 2.5 Mpc/h for the two-bin synthetic input. The Python and TypeScript examples check the same value.
+The [C example](examples/predict.c) predicts an escape amplitude of **629.627 km/s** at 2.5 Mpc/h for the two-bin synthetic input. All four [binding examples](#predict-an-escape-amplitude) use the same inputs.
 
 ## Language bindings
 
-The [0.1.0 research release](https://github.com/Biglup/cluster-mass-inversion/releases/tag/v0.1.0) includes archives for all four bindings. Install [Python](bindings/python/README.md) from PyPI or [TypeScript](bindings/typescript/README.md) from the GitHub tarball. Publication to the npm registry is pending.
+All four bindings use the C11 core for forward predictions, signed spherical masses and cosmological distances. **Use Python or TypeScript for posterior sampling and uncertainty intervals.** The [v0.1.0 release](https://github.com/Biglup/cluster-mass-inversion/releases/tag/v0.1.0) includes all four packages and checksums.
 
-```sh
-python3 -m pip install cluster-mass-inversion==0.1.0
-npm install https://github.com/Biglup/cluster-mass-inversion/releases/download/v0.1.0/biglup-cluster-mass-inversion-0.1.0.tgz
+| Binding and guide | Registry | Install 0.1.0 | Runnable example |
+| --- | --- | --- | --- |
+| [Python](bindings/python/README.md) | [PyPI](https://pypi.org/project/cluster-mass-inversion/0.1.0/) | `python3 -m pip install cluster-mass-inversion==0.1.0` | [predict.py](bindings/python/examples/predict.py) |
+| [TypeScript / JavaScript](bindings/typescript/README.md) | [npm](https://www.npmjs.com/package/@biglup/cluster-mass-inversion) | `npm install @biglup/cluster-mass-inversion@0.1.0` | [predict.mjs](bindings/typescript/examples/predict.mjs) |
+| [Rust](bindings/rust/README.md) | [crates.io](https://crates.io/crates/cluster-mass-inversion/0.1.0) | `cargo add cluster-mass-inversion@=0.1.0` | [predict.rs](bindings/rust/examples/predict.rs) |
+| [Julia](bindings/julia/README.md) | [General registration request](https://github.com/JuliaRegistries/General/pull/181570) | [Install from the signed tag](#install-julia) | [predict.jl](bindings/julia/examples/predict.jl) |
+
+PyPI provides CPython 3.11–3.13 wheels for Linux x86_64 (glibc 2.35+) and macOS arm64 (11+). A source build needs a C11 compiler and Python development headers. The npm package embeds WebAssembly and runs in Node.js 18+ or a modern browser. For Rust, run the command in a Cargo project with Rust 1.85+, a C11 compiler and an archiver.
+
+### Install Julia
+
+Use Julia 1.10+ and a GCC-compatible C11 compiler on Linux or macOS. This command selects the package subdirectory at the release tag and works independently of the General registry review.
+
+```julia
+using Pkg
+Pkg.add(url="https://github.com/Biglup/cluster-mass-inversion.git", subdir="bindings/julia", rev="v0.1.0")
+Pkg.build("ClusterMassInversion")
 ```
 
-PyPI provides CPython 3.11, 3.12 and 3.13 wheels for Linux x86_64 and macOS arm64. Other platforms can build the source archive with a C11 compiler and Python development headers. Try the two-bin prediction in [Python](bindings/python/examples/predict.py) or [Node](bindings/typescript/examples/predict.mjs).
+### Predict an escape amplitude
 
-The [Rust 1.85](bindings/rust/README.md) and [Julia 1.10](bindings/julia/README.md) bindings support profile preparation, forward prediction, spherical masses and distances. [Install from source](bindings/README.md) while publication to crates.io and Julia General is pending. Use Python or TypeScript for posterior sampling.
+Each example runs without a data file. The synthetic profile contains a mock measurement of **900 ± 100 km/s** at **2.5 physical Mpc/h**. The final output is the model prediction of **629.627 km/s** for fixed parameters. No fit is performed.
+
+The vector starts with two bin convergences, then exterior convergence, slope and depletion. The last four values are the calibration parameters Wg, Wμ, n₀ and α. See the [units and array layout](docs/architecture.md#simple-c-interface).
+
+<details>
+<summary><b>Python</b></summary>
+
+Run in the environment where you installed the Python package.
+
+```python
+from math import isclose
+
+from cmi import predict
+
+profile = {
+    "kind": "synthetic",
+    "source": "Two-bin installation example",
+    "sigma": 34.2,
+    "fg": 1.0,
+    "edges": [0.3, 0.7],
+    "velocity_radii": [2.5],
+    "calibration": [[0.75, 0.85], [0.68, 0.78], [19, 21], [0.2, 0.4]],
+    "aperture": [],
+    "shear": [[0.1, 0.05]],
+    "counts": [[20, 1]],
+    "amplitude": [[900, 100]],
+}
+
+parameters = [0.25, 0.15, 0.001, 1.3, 7, 0.8, 0.72, 20, 0.35]
+row = predict(profile, parameters)
+assert isclose(row[-1], 629.627, abs_tol=0.001)
+print(f"Predicted escape amplitude at 2.5 Mpc/h = {row[-1]:.3f} km/s")
+```
+
+</details>
+
+<details>
+<summary><b>TypeScript</b></summary>
+
+Use an ES module with top-level await. The [JavaScript version](bindings/typescript/examples/predict.mjs) runs directly in Node.js.
+
+```ts
+import { predict, type Profile } from '@biglup/cluster-mass-inversion';
+
+const profile: Profile = {
+  kind: 'synthetic',
+  source: 'Two-bin installation example',
+  sigma: 34.2,
+  fg: 1,
+  edges: [0.3, 0.7],
+  velocity_radii: [2.5],
+  calibration: [[0.75, 0.85], [0.68, 0.78], [19, 21], [0.2, 0.4]],
+  aperture: [],
+  shear: [[0.1, 0.05]],
+  counts: [[20, 1]],
+  amplitude: [[900, 100]],
+};
+const parameters = [0.25, 0.15, 0.001, 1.3, 7, 0.8, 0.72, 20, 0.35];
+const row = await predict(profile, parameters);
+const amplitude = row[row.length - 1];
+console.log(`Predicted escape amplitude at 2.5 Mpc/h = ${amplitude.toFixed(3)} km/s`);
+```
+
+</details>
+
+<details>
+<summary><b>Rust</b></summary>
+
+Save as `src/main.rs` and run `cargo run`.
+
+```rust
+use cluster_mass_inversion::{Error, Kind, Options, Profile, prepare};
+
+/** Predict a single escape amplitude for a synthetic two-bin profile. */
+fn main() -> Result<(), Error> {
+    let profile = Profile {
+        kind: Kind::Synthetic,
+        source: "Two-bin installation example",
+        sigma: 34.2,
+        fg: 1.0,
+        edges: &[0.3, 0.7],
+        velocity_radii: &[2.5],
+        calibration: [[0.75, 0.85], [0.68, 0.78], [19., 21.], [0.2, 0.4]],
+        fixed: false,
+        aperture: &[],
+        shear: &[[0.1, 0.05]],
+        counts: &[[20., 1.]],
+        amplitude: &[[900., 100.]],
+    };
+    let parameters = [0.25, 0.15, 0.001, 1.3, 7., 0.8, 0.72, 20., 0.35];
+    let model = prepare(&profile)?;
+    let row = model.predict(&parameters, Options::default())?;
+    let amplitude = row.last().unwrap();
+    assert!((amplitude - 629.627).abs() < 0.001);
+    println!("Predicted escape amplitude at 2.5 Mpc/h = {amplitude:.3} km/s");
+    Ok(())
+}
+```
+
+</details>
+
+<details>
+<summary><b>Julia</b></summary>
+
+Run in the same Julia project used for installation.
+
+```julia
+using ClusterMassInversion
+
+"""Predict a synthetic escape amplitude at 2.5 physical Mpc/h."""
+function example()
+    profile = prepare(kind="synthetic", source="Two-bin installation example",
+                      sigma=34.2, fg=1.0, edges=[0.3, 0.7], velocity_radii=[2.5],
+                      calibration=[0.75 0.85; 0.68 0.78; 19 21; 0.2 0.4],
+                      aperture=zeros(0, 2), shear=[0.1 0.05], counts=[20 1],
+                      amplitude=[900 100])
+    parameters = [0.25, 0.15, 0.001, 1.3, 7, 0.8, 0.72, 20, 0.35]
+    row = predict(profile, parameters)
+    @assert isapprox(row[end], 629.627; atol=0.001)
+    println("Predicted escape amplitude at 2.5 Mpc/h = ", round(row[end]; digits=3), " km/s")
+end
+
+example()
+```
+
+</details>
+
+### Compare two fits
+
+The Python example reads the [bundled synthetic profile](testdata/weak.json) from the repository root. The TypeScript function takes a calibrated profile supplied by the caller.
 
 <details>
 <summary><b>Python · inspect chains and convergence</b></summary>
@@ -137,7 +280,7 @@ Include [cmi/cmi.h](lib/include/cmi/cmi.h), use `find_package(cmi CONFIG REQUIRE
 | [Static analysis](.github/workflows/static-code-analysis.yml) | Header isolation, Doxygen, formatting, Cppcheck and a dedicated [MISRA C:2012 scan](MISRA.md) |
 | [CBMC](proofs/cbmc) | Six bounded contracts covering inversion, scatter and halo input guards, layout arithmetic and sampler indices |
 | [Fuzzing](fuzz/profile.c) | A bounded smoke test for mutated profile fields and prediction parameters |
-| [Packaging](.github/workflows/release.yml) | Installable Python and npm archives, examples, numerical conformance and SHA-256 checksums |
+| [Packaging](.github/workflows/release.yml) | Python and npm archives with SHA-256 checksums, plus separate Rust and Julia package tests |
 
 ## Documentation
 
