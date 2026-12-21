@@ -6,7 +6,7 @@
 
 Use Julia 1.10 or later and a GCC-compatible C11 compiler on Linux or macOS. The build uses `cc` by default. Set `CC` to the compiler executable to change it. Only Julia standard libraries are required.
 
-Install the package from the signed release tag in a Julia project.
+Install the package from the signed release tag in a Julia project. This works independently of the [General registration request](https://github.com/JuliaRegistries/General/pull/181570).
 
 ```julia
 using Pkg
