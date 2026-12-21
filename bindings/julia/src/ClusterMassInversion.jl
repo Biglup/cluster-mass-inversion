@@ -2,12 +2,14 @@
 # Copyright 2026 Biglup Labs
 # SPDX-License-Identifier: Apache-2.0
 
-"""Forward predictions, signed spherical masses and flat cosmology distances."""
+"""Radial lensing, joint inference, spherical masses, halo fits and cosmology."""
 module ClusterMassInversion
 
 using Libdl
 
-export Profile, prepare, predict, spherical_mass, distances
+export Profile, prepare, predict, spherical_mass, distances, calibrate, velocity_error
+export fit, score, lss_covariance, intrinsic_covariance, compose_covariance
+export nfw_profile, nfw_kappa, fit_nfw, nfw_posterior
 
 const LIBCMI = joinpath(@__DIR__, "..", "deps", "libcmi." * Libdl.dlext)
 const MAX_INPUT = 8192
@@ -58,6 +60,7 @@ struct Profile
     fixed::Bool
     bins::Int
     width::Int
+    velocity_radii::Vector{Float64}
     buffer::Vector{Float64}
 
     """Expand a compact profile and retain the row width for subsequent predictions."""
@@ -78,7 +81,7 @@ struct Profile
         bins, apertures, velocities = Int.(buffer[1:3])
         observations = apertures + 2 * (bins - apertures - 1) + velocities
         width = bins + EXTRA_PARAMETERS + bins + velocities + observations
-        return new(kind, source, fixed, bins, width, buffer)
+        return new(kind, source, fixed, bins, width, compact[end-velocities+1:end], buffer)
     end
 end
 
@@ -176,5 +179,9 @@ function distances(z, omega_m=0.3089)
     check_status(status, "distances")
     return result[]
 end
+
+include("sampling.jl")
+include("ranks.jl")
+include("halo.jl")
 
 end

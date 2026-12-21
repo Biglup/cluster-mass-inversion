@@ -1,6 +1,33 @@
 # Cluster Mass Inversion for Rust
 
-Evaluate calibrated radial lensing and escape velocity profiles with the C11 model. This release supports point predictions, signed spherical masses and flat-universe distances. Sampling, FITS and JSON readers, and observational covariance are outside its scope.
+Evaluate calibrated radial lensing and escape velocity profiles with the C11 model. The published 0.1.0 crate supports point predictions, signed spherical masses and distances. The development checkout adds the sampler and halo inference. Use a path dependency on `bindings/rust` and a C11 compiler.
+
+## Compare fits in the development checkout
+
+Export the weak profile using the [file interchange guide](../README.md#file-interchange). Run this program with the repository root as the working directory. For other data, supply the calibration flag from the JSON sidecar. The weak example uses fixed calibration.
+
+```rust
+use cluster_mass_inversion::{FitOptions, prepare_compact};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let text = std::fs::read_to_string("output-weak/profile.txt")?;
+    let input = text.split_whitespace().map(str::parse::<f64>)
+        .collect::<Result<Vec<_>, _>>()?;
+    let model = prepare_compact(&input, true)?;
+    let lens = model.fit(FitOptions::default())?;
+    let joint = model.fit(FitOptions {
+        velocities: true,
+        mass_radii: Some(&[0.5, 1.0, 2.5]),
+        ..Default::default()
+    })?;
+    println!("{:.3}", lens.density.last().unwrap().sd / joint.density.last().unwrap().sd);
+    Ok(())
+}
+```
+
+`prepare(&profile)` also returns a model with `fit`. The default is lensing only. Set `velocities` for a joint fit. `physical_only` and `fixed_depletion` require that switch. Use `exact_annuli` for continuous annular integration. With `keep_draws`, each of 4,000 rows occupies `width` consecutive doubles. `rhat` and `bulk_ess` follow active parameter order. Inspect `velocity_diagnostics` and `mass_bands` for negative masses and decreases.
+
+Use `Geometry` for the critical densities. `fit_nfw` and `nfw_posterior` take physical edges, convergence estimates and a flat row-major total covariance. `compose_covariance` adds the two supplied scatter terms to the convergence covariance. Posterior weights are indexed by mass then concentration. See [halo tests](tests/halo.rs) for a worked example.
 
 ## Run a prediction
 

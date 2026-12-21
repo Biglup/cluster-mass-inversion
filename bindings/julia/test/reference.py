@@ -28,3 +28,6 @@ profile("full.json")
 forward = json.loads((DATA / "manifest.json").read_text())["forward"]
 print(*forward["parameters"])
 print(*forward["row"])
+print(*json.loads((DATA / "weak-truth.json").read_text())["kappa"])
+errors = json.loads((DATA / "manifest.json").read_text())["eq40"]
+print(errors["lensing"], errors["joint"])

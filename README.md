@@ -73,7 +73,9 @@ The [C example](examples/predict.c) predicts an escape amplitude of **629.627 km
 
 ## Language bindings
 
-All four bindings use the C11 core for forward predictions, signed spherical masses and cosmological distances. **Use Python or TypeScript for posterior sampling and uncertainty intervals.** The [v0.1.0 release](https://github.com/Biglup/cluster-mass-inversion/releases/tag/v0.1.0) includes all four packages and checksums.
+**Development checkout.** All four bindings expose the C11 forward model, calibrated source efficiencies, lensing and joint sampling, convergence covariance, signed mass bands, NFW fits and posterior intervals. See the [binding comparison](bindings/README.md#scientific-operations) for names, data layouts and limitations.
+
+**Published 0.1.0 packages.** Use Python or TypeScript for sampling with this release. The Rust and Julia packages at this version support predictions, signed spherical masses and distances. Their expanded APIs require the development checkout. The [v0.1.0 release](https://github.com/Biglup/cluster-mass-inversion/releases/tag/v0.1.0) includes all four packages and checksums.
 
 | Binding and guide | Registry | Install 0.1.0 | Runnable example |
 | --- | --- | --- | --- |

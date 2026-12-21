@@ -1,6 +1,23 @@
 # Cluster Mass Inversion for Julia
 
-`ClusterMassInversion` 0.1.0 evaluates calibrated radial profiles with the native C11 model. It provides forward predictions, signed spherical masses and flat cosmology distances. The package accepts independent measurement errors. Sampling, observational covariance and JSON or FITS readers are outside this release.
+`ClusterMassInversion` 0.1.0 evaluates calibrated radial profiles with the native C11 model. It provides forward predictions, signed spherical masses and flat cosmology distances. The package accepts independent measurement errors. The development checkout adds sampling and NFW inference. The instructions below for installing 0.1.0 refer to the published scope.
+
+## Compare fits in the development checkout
+
+Follow the [file interchange guide](../README.md#file-interchange) for the weak profile. From the repository root run `julia --project=bindings/julia bindings/julia/deps/build.jl` and start `julia --project=bindings/julia`.
+
+```julia
+using ClusterMassInversion
+values = parse.(Float64, split(read("output-weak/profile.txt", String)))
+model = Profile("synthetic", "Weak reference", true, values)
+lens = fit(model; velocities=false)
+joint = fit(model; mass_radii=[0.5, 1.0, 2.5])
+println(round(lens.density[end].sd / joint.density[end].sd; digits=3))
+```
+
+The third argument to `Profile` is the fixed-calibration flag from the JSON sidecar. The typed `prepare` constructor works too. A joint fit is the default. Set `physical_only` or `fixed_depletion` on the joint branch. Both branches accept `exact_annuli`. With `keep_draws=true`, each column in `draws` contains one native prediction row. Check `rhat`, `bulk_ess`, `velocity_diagnostics` and `mass_bands`.
+
+Use `compose_covariance(joint.covariance; lss, intrinsic)` to form a total covariance. Pass the edges, convergence and total matrix to `fit_nfw` or `nfw_posterior` with both critical densities as keywords. Posterior weights have mass rows and concentration columns. See the [halo and interval tests](test/runtests.jl).
 
 ## Install
 

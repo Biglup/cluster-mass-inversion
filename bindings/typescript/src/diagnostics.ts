@@ -178,3 +178,81 @@ export function massBands(
     any_drop_fraction: drops.reduce((sum, flag) => sum + flag, 0) / TOTAL_DRAWS,
   };
 }
+/* RANK DIAGNOSTICS **********************************************************/
+
+// All possible Blom scores are inside [-4,4]. Evaluate the positive series for
+// the Gaussian integral, then bisect and cache each distinct half-integer rank.
+const scores = new Map<number, number>();
+function normalScore(twiceRank: number): number {
+  const cached = scores.get(twiceRank);
+  if (cached !== undefined) return cached;
+  const target = (twiceRank / 2 - 0.375) / (TOTAL_DRAWS + 0.25) - 0.5;
+  let low = 0;
+  let high = 4;
+  for (let i = 0; i < 46; i++) {
+    const x = (low + high) / 2;
+    let term = x;
+    let sum = x;
+    for (let odd = 3; odd <= 97; odd += 2) {
+      term *= x * x / odd;
+      sum += term;
+      if (term < Number.EPSILON * sum) break;
+    }
+    const area = sum * Math.exp(-x * x / 2) / Math.sqrt(2 * Math.PI);
+    if (area < Math.abs(target)) low = x;
+    else high = x;
+  }
+  const score = Math.sign(target) * low;
+  scores.set(twiceRank, score);
+  return score;
+}
+
+function rankVariance(values: Float64Array) {
+  const order = Array.from(values.keys()).sort((a, b) => values[a] - values[b]);
+  const centered = new Float64Array(TOTAL_DRAWS);
+  const means = new Float64Array(SPLIT_COUNT);
+  for (let first = 0; first < TOTAL_DRAWS;) {
+    let end = first + 1;
+    while (end < TOTAL_DRAWS && values[order[end]] === values[order[first]]) end++;
+    const score = normalScore(first + end + 1);
+    for (let i = first; i < end; i++) centered[order[i]] = score;
+    first = end;
+  }
+  for (let i = 0; i < TOTAL_DRAWS; i++) means[Math.floor(i / SPLIT_LENGTH)] += centered[i];
+  for (let i = 0; i < SPLIT_COUNT; i++) means[i] /= SPLIT_LENGTH;
+  const avg = means.reduce((a, b) => a + b) / SPLIT_COUNT;
+  const between = means.reduce((sum, mean) => sum + (mean - avg) ** 2, 0) / (SPLIT_COUNT - 1);
+  let within = 0;
+  for (let i = 0; i < TOTAL_DRAWS; i++) {
+    centered[i] -= means[Math.floor(i / SPLIT_LENGTH)];
+    within += centered[i] ** 2;
+  }
+  within /= SPLIT_COUNT * (SPLIT_LENGTH - 1);
+  const pooled = within * (SPLIT_LENGTH - 1) / SPLIT_LENGTH + between;
+  return { centered, within, pooled, rhat: pooled === 0 ? 1 : Math.sqrt(pooled / within) };
+}
+
+/** Rank-normalized and folded split R-hat, plus initial monotone sequence bulk ESS. */
+export function rankDiagnostics(draws: Float64Array, width: number, column: number) {
+  const values = Float64Array.from({ length: TOTAL_DRAWS }, (_, row) => draws[row * width + column]);
+  const { centered, within, pooled, rhat } = rankVariance(values);
+  if (pooled === 0) return { rhat: 1, bulkEss: 0 };
+  const median = quantile(values.slice().sort(), 0.5);
+  const folded = rankVariance(values.map(value => Math.abs(value - median)));
+  const correlation = (lag: number) => {
+    if (!lag) return 1;
+    let sum = 0;
+    for (let start = 0; start < TOTAL_DRAWS; start += SPLIT_LENGTH) {
+      for (let i = start; i < start + SPLIT_LENGTH - lag; i++) sum += centered[i] * centered[i + lag];
+    }
+    return 1 - (within - sum / TOTAL_DRAWS) / pooled;
+  };
+  let previous = Infinity;
+  let total = 0;
+  for (let lag = 0; lag < SPLIT_LENGTH; lag += 2) {
+    previous = Math.min(previous, correlation(lag) + correlation(lag + 1));
+    if (previous <= 0) break;
+    total += previous;
+  }
+  return { rhat: Math.max(rhat, folded.rhat), bulkEss: TOTAL_DRAWS / Math.max(1, 2 * total - 1) };
+}

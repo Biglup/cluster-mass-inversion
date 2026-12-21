@@ -10,5 +10,5 @@ mkdir vendor
 mkdir -p vendor/lib/src
 cp ../../LICENSE ../../NOTICE vendor/
 cp -R ../../lib/include vendor/lib/
-cp ../../lib/src/*.h ../../lib/src/prepare.c ../../lib/src/model.c ../../lib/src/cosmology.c vendor/lib/src/
+cp ../../lib/src/*.h ../../lib/src/*.c vendor/lib/src/
 cp ../../VERSION vendor/

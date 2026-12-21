@@ -17,7 +17,7 @@ for pattern in [
         'CMakeLists.txt', 'VERSION', 'README.md', 'README.zh-TW.md', 'MISRA.md', 'LICENSE', 'NOTICE',
         'docs/*.md', 'docs/validation.json', 'docs/figures/profile.svg', 'assets/misra_c.png', '.github/workflows/*.yml',
         'bindings/README.md', 'bindings/rust/README.md', 'bindings/julia/README.md',
-        'bindings/rust/examples/*.rs', 'bindings/julia/LICENSE', 'bindings/julia/NOTICE',
+        'bindings/rust/examples/*.rs', 'bindings/rust/tests/halo.rs', 'bindings/julia/test/runtests.jl', 'bindings/julia/LICENSE', 'bindings/julia/NOTICE',
         'scripts/tools.Dockerfile', 'scripts/misra/*.py',
         '.clang-format', 'lib/**/*.h', 'lib/**/*.c', 'lib/**/CMakeLists.txt',
         'lib/tests/fixture.py', 'bindings/python/*.py', 'bindings/python/pyproject.toml',
