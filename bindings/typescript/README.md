@@ -29,7 +29,7 @@ export async function compare(input: Profile) {
 }
 ```
 
-Use the calibrated JSON object in `testdata/weak.json` to start. Supply finite, unit-consistent values and independent errors. Run inference in a Web Worker for a responsive browser interface. The asynchronous call performs synchronous CPU work after instantiation.
+Use the calibrated JSON object in `testdata/weak.json` to start. Supply finite, unit-consistent values and independent errors. Run inference in a Web Worker for a responsive browser interface. The asynchronous call performs synchronous CPU work after instantiation. Results are summaries. Use the Python binding for retained active parameter chains. Supply one-dimensional numeric vectors and pairs of [measurements and final errors in profile units](https://github.com/Biglup/cluster-mass-inversion/blob/main/docs/architecture.md#profile). Check the [coupled storage limit](https://github.com/Biglup/cluster-mass-inversion/blob/main/docs/architecture.md#simple-c-interface) as well as individual grid sizes.
 
 | Function | Result |
 | --- | --- |
@@ -109,6 +109,9 @@ Both `lens` and `joint` always include `covariance`, the full K by K sample cova
 | `nfwKappa(edges, mass, concentration, geometry)` | A copied `Float64Array` of projected mean convergence for up to 8192 bins. |
 | `composeCovariance(result, { lss, intrinsic })` | A new `number[][]` containing the statistical convergence block plus both independent scatter terms for up to 64 bins. |
 | `fitNfw(result, edges, { ...geometry, lss, intrinsic })` | A conditional least-squares `NfwFit` for 3 to 64 bins. |
+| `nfwPosterior(result, edges, { ...geometry, lss, intrinsic, gridSize: 256 })` | Joint log-uniform posterior weights and marginalized intervals at fixed covariance. |
+| `lssCovariance(theta, ell, power, inner?)` | Cosmic noise covariance from angular edges in radians and supplied convergence spectra. |
+| `intrinsicCovariance(kappa, fraction)` | Diagonal intrinsic scatter covariance for a representative profile and fractional standard deviation. |
 
 Use physical radii and strictly increasing outer edges in Mpc/h. Mass is in 10^14 solar masses/h. The `NfwGeometry` fields are `rhoCritical` in 10^14 h² solar masses/Mpc³ and `sigmaCritical` in 10^14 h solar masses/Mpc².
 
@@ -117,3 +120,5 @@ For independent measurements, pass a `Convergence` object `{ kappa, covariance }
 Each matrix must be finite, symmetric and positive semidefinite. Both `lss` (large-scale structure) and `intrinsic` (halo scatter) must have K rows and K columns. Supply explicit zero matrices only when a contribution can be neglected or is already included. Fitting requires a positive definite total.
 
 The result gives `mass_200c` in [1, 100], `concentration_200c` in [0.1, 10], `radius_200c`, fitted `kappa` and total `covariance`. The squared norm of `whitened_residuals` is `chi2`. Diagnostics include nominal `dof` (K minus two), model `evaluations` and `active_bounds` for mass and concentration in that order. Values of -1, 0 and 1 mean lower bound, interior and upper bound respectively.
+
+Check [grid resolution and edge probabilities](https://github.com/Biglup/cluster-mass-inversion/blob/main/docs/halo.md#checking-grid-resolution) before quoting posterior intervals. The [scatter examples](https://github.com/Biglup/cluster-mass-inversion/blob/main/docs/scatter.md) describe the required spectral normalization and the limits of diagonal intrinsic scatter.

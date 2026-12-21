@@ -44,16 +44,23 @@ This approximation discards correlations across radii and can underestimate para
 
 ## Using the matrices
 
-For a single source population with tabulated angular power and an independently chosen scatter model, the Python calls are
+The two examples below use illustrative spectra and a fractional scatter of 0.2. The Python example combines a single source population with the weak synthetic inversion. It uses the biweight profile only to demonstrate the inputs.
 
 ```python
 import numpy as np
+from cmi import fit, load
+from cmi.cosmology import distances
 from cmi.halo import compose_covariance
 from cmi.scatter import intrinsic_covariance, lss_covariance
 
+profile = load('testdata/weak.json')
+geometry = distances(0.21)
+result = fit(profile)
+ell = [10, 100, 1000, 10000]
+power = [1e-8, 1e-9, 1e-10, 1e-12]
 theta = np.asarray(profile['edges']) / geometry['angular_diameter']
 lss = lss_covariance(theta, ell, power)
-intrinsic = intrinsic_covariance(representative, fraction=fraction)
+intrinsic = intrinsic_covariance(result['kappa'], fraction=0.2)
 total = compose_covariance(result, lss=lss, intrinsic=intrinsic)
 ```
 
@@ -62,9 +69,14 @@ For two populations, add `inner_bins`, `inner_power` and `cross_power` as Python
 ```ts
 import { intrinsicCovariance, lssCovariance } from '@biglup/cluster-mass-inversion';
 
-const theta = profile.edges.map(r => r / geometry.angular_diameter);
+const theta = [0.0002, 0.0005, 0.001];
+const ell = [10, 100, 1000, 10000];
+const power = [1e-8, 1e-9, 1e-10, 1e-12];
+const innerPower = power.map(x => 2 * x);
+const crossPower = power.map(x => 0.8 * x);
+const innerBins = 1;
 const lss = await lssCovariance(theta, ell, power, { innerBins, innerPower, crossPower });
-const intrinsic = await intrinsicCovariance(representative, fraction);
+const intrinsic = await intrinsicCovariance([0.45, 0.25, 0.08], 0.2);
 ```
 
 In C, a single population uses `inner_bins = 0` and two null optional spectra. With two populations all three spectral arrays have `samples` elements.

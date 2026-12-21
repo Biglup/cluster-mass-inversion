@@ -85,6 +85,15 @@ main(void)
     return 1;
   }
   printf("M200c %.6g  c200c %.6g  chi2 %.6g\n", halo.mass_200c, halo.concentration_200c, halo.chi2);
+  enum { N = 256 };
+  static double weights[N * N];
+  cmi_nfw_posterior_t posterior;
+  status = cmi_nfw_posterior(edges, observed, 3, 0.004, 35., total, N, weights, N * N, &posterior);
+  if (status != CMI_OK)
+  {
+    return 1;
+  }
+  printf("M500c median %.6g\n", posterior.mass_500c[1]);
   return 0;
 }
 ```
@@ -93,36 +102,37 @@ Link against `cmi::cmi`. Read outputs only after `CMI_OK`. Invalid inputs return
 
 ## Using an inversion result
 
-Python takes the named covariance returned by `cmi.fit`. TypeScript accepts either the lensing or the joint result from `fit`. Both bindings require explicit `lss` and `intrinsic` matrices and return the combined `covariance` alongside the fit.
+Python takes the named covariance returned by `cmi.fit`. TypeScript accepts either the lensing or the joint result from `fit`. Both bindings require explicit `lss` and `intrinsic` matrices and return the combined `covariance` alongside the fit. The Python example uses the weak synthetic lens at z = 0.21. The two diagonal terms illustrate the API only. Use a calibrated [scatter model](scatter.md) for inference.
 
 ```python
+import numpy as np
+from cmi import fit, load
+from cmi.cosmology import distances
 from cmi.halo import fit_nfw
 
+profile = load('testdata/weak.json')
+result = fit(profile)
+rho_critical = distances(0.21)['rho_critical']
+bins = len(profile['edges'])
+lss = np.eye(bins) * 0.002**2
+intrinsic = np.eye(bins) * 0.003**2
 halo = fit_nfw(result, profile['edges'], rho_critical=rho_critical,
                sigma_critical=profile['sigma'], lss=lss, intrinsic=intrinsic)
 print(halo['mass_200c'], halo['concentration_200c'], halo['radius_200c'])
 print(halo['chi2'], halo['dof'], halo['active_bounds'])
 ```
 
-```ts
-import { fit, fitNfw } from '@biglup/cluster-mass-inversion';
-
-const { joint } = await fit(profile);
-const halo = await fitNfw(joint, profile.edges, {
-  rhoCritical, sigmaCritical: profile.sigma, lss, intrinsic,
-});
-console.log(halo.mass_200c, halo.concentration_200c, halo.chi2);
-```
+In TypeScript, the [binding example](../bindings/typescript/README.md#fit-a-spherical-halo) passes the same inputs to the optimizer.
 
 ## Interpreting the result
 
 The returned `radius_200c` is in physical Mpc/h. The fitted `kappa` and `whitened_residuals` follow the input radial order. The `evaluations` count includes trial and derivative projections. The nominal `dof` is K minus two. The two `active_bounds` values refer to mass and concentration in that order. A value of -1, 0 or +1 indicates a lower bound, interior solution or upper bound, respectively. An active bound limits the interpretation of the nominal degrees of freedom.
 
-This is a conditional least-squares estimate. It supplies neither marginalized posterior intervals nor models for the two extra covariance terms. Reproducing the A2261 analysis would require its reconstructed profile, covariance inputs and posterior inference.
+This is a conditional least-squares estimate. Use the separate grid calculation below for marginalized intervals. Both procedures condition on the same chosen covariance. Neither propagates uncertainty in the covariance model itself.
 
 ## Marginalized halo intervals
 
-Use the [section VI.2 priors](https://arxiv.org/html/2505.04694v2#S6.SS2) with the same measurements and fixed total covariance as the fit. The independent uniform coordinates are log10 M200c in [0, 2] in the mass units above and log10 c200c in [-1, 1]. The posterior integrates over both coordinates. It requires no starting point or fitted minimum.
+Use the [section VI.2 priors](https://arxiv.org/html/2505.04694v2#S6.SS2) with the same measurements and fixed total covariance as the fit. The independent uniform coordinates are log10 M200c in [0, 2] in the mass units above and log10 c200c in [-1, 1]. The posterior integrates over both coordinates. It requires no starting point or fitted minimum. Continue with the Python measurements above.
 
 ```python
 from cmi.halo import nfw_posterior
@@ -135,27 +145,24 @@ print(halo['enclosed_mass'][-1], halo['projected_mass'][-1])
 mass_probability = halo['weights'].sum(axis=1)
 ```
 
+For an independent TypeScript calculation, the following uses the same three illustrative measurements and covariances as the C example.
+
 ```ts
 import { nfwPosterior } from '@biglup/cluster-mass-inversion';
 
-const posterior = await nfwPosterior(joint, profile.edges, {
-  rhoCritical, sigmaCritical: profile.sigma, lss, intrinsic, gridSize: 256,
+const result = {
+  kappa: [0.45, 0.25, 0.08],
+  covariance: [[4e-4, 0, 0], [0, 2e-4, 0], [0, 0, 1e-4]],
+};
+const posterior = await nfwPosterior(result, [0.1, 0.3, 1.0], {
+  rhoCritical: 0.004, sigmaCritical: 35, gridSize: 256,
+  lss: [[2e-5, 1e-5, 0], [1e-5, 2e-5, 1e-5], [0, 1e-5, 2e-5]],
+  intrinsic: [[1e-4, 0, 0], [0, 5e-5, 0], [0, 0, 1e-5]],
 });
 console.log(posterior.mass_500c, posterior.radius_500c, posterior.edge_probability);
 ```
 
-C callers supply the same six inputs as `cmi_fit_nfw` followed by the grid size N, a separate buffer for N squared doubles, its capacity and a result pointer. Large buffers can use static storage. For example, with the arrays and total covariance above, use the following after successful covariance composition.
-
-```c
-enum { N = 256 };
-static double weights[N * N];
-cmi_nfw_posterior_t posterior;
-int code = cmi_nfw_posterior(edges, observed, 3, 0.004, 35., total, N, weights, N * N, &posterior);
-if (code == CMI_OK)
-{
-  printf("M500c median %.6g\n", posterior.mass_500c[1]);
-}
-```
+C callers supply the same six inputs as `cmi_fit_nfw` followed by the grid size N, a separate buffer for N squared doubles, its capacity and a result pointer. Large buffers can use static storage as shown above.
 
 Every interval gives the weighted 16th, 50th and 84th percentiles. For each joint grid point the mean density within R500c equals 500 times the critical density. Writing x = R500c / R200c, the solver bisects the spherical NFW mass relation M(<x R200c) / M200c = 2.5 x³. This fraction depends only on concentration and applies at each mass in the column. The radius percentiles at either overdensity follow by monotone conversion of the corresponding mass percentiles. The spherical `enclosed_mass` and cylindrical `projected_mass` bands are pointwise intervals at each physical outer edge. The cylinder extends over the entire line of sight. Medians of different quantities can describe different grid points.
 

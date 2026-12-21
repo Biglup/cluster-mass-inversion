@@ -31,6 +31,8 @@ print(joint["draws"].shape)
 
 Each ratio compares posterior standard deviations in the same bin. Inspect rank-normalized split R-hat, effective sample sizes and sensitivity to calibration before interpreting any fitted mass. A narrower interval can still miss the true value.
 
+With `keep_draws=True`, the shape is (4, 1000, P) for P active columns in `names` order. The covariance and parameter quantiles follow that order. The draws exclude fixed coordinates, derived masses and observable predictions. For projected mass intervals, restore the full K+7 vector per draw, including any fixed calibration midpoints and fixed depletion of seven, then call `predict` with the original switches and summarize the K projected mass columns. For a lensing-only draw supply valid placeholders for the three inactive dynamical coordinates. See the [row layout and storage limits](https://github.com/Biglup/cluster-mass-inversion/blob/main/docs/architecture.md#simple-c-interface). Use the dedicated mass summaries below for spherical intervals.
+
 | Function | Use |
 | --- | --- |
 | `load(path)` | Read a JSON profile or a LENSPROF 1 FITS table. |
@@ -124,6 +126,8 @@ print(halo["mass_200c"], halo["concentration_200c"], halo["chi2"], halo["dof"])
 `compose_covariance` accepts 1 to 64 bins and up to 71 named parameters. Each added matrix must be square in convergence squared, with one row per bin in the original disk and ring order. All covariance components must be symmetric and positive semidefinite. The fit requires 3 to 64 bins, reconstructed convergence in [0, 5] and a numerically positive definite sum. Projection alone accepts grids longer than 64 bins.
 
 The fit holds the covariance fixed and returns a conditional estimate. The squared norm of `whitened_residuals` gives `chi2`. Check `active_bounds` for mass and concentration in that order. Values of -1 and 1 identify lower and upper limits, while 0 indicates an interior estimate.
+
+To obtain marginalized intervals, call `cmi.halo.nfw_posterior` with the same arguments and optional `grid_size` (default 256). It integrates a joint log-uniform prior for mass and concentration at fixed covariance. Check grid resolution and boundary probabilities before quoting the 16th, 50th and 84th percentiles. The [scatter functions](https://github.com/Biglup/cluster-mass-inversion/blob/main/docs/scatter.md) can build the two matrices from angular spectra and an explicit intrinsic scatter model.
 
 ## Verify a build
 

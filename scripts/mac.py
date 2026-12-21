@@ -11,9 +11,12 @@ docker = ['docker', '--context', 'mac']
 if 'orbstack aarch64' not in sp.check_output(
         docker + ['info', '--format', '{{.OperatingSystem}} {{.Architecture}}'], text=True).lower():
     raise SystemExit('Expected the mac context to point at arm64 OrbStack')
+tracked = set(sp.check_output(['git', 'ls-files', '-z'], cwd=root, text=True).split('\0'))
 files = {}
 for pattern in [
-        'CMakeLists.txt', 'VERSION', 'README.md', 'LICENSE', 'NOTICE',
+        'CMakeLists.txt', 'VERSION', 'README.md', 'README.zh-TW.md', 'MISRA.md', 'LICENSE', 'NOTICE',
+        'docs/*.md', 'docs/figures/profile.svg', 'assets/misra_c.png', '.github/workflows/*.yml',
+        'bindings/README.md', 'scripts/tools.Dockerfile', 'scripts/misra/*.py',
         '.clang-format', 'lib/**/*.h', 'lib/**/*.c', 'lib/**/CMakeLists.txt',
         'lib/tests/fixture.py', 'bindings/python/*.py', 'bindings/python/pyproject.toml',
         'bindings/python/MANIFEST.in', 'bindings/python/README.md', 'bindings/python/src/cmi/*.py',
@@ -27,11 +30,12 @@ for pattern in [
         'scripts/misra/*.sh', 'Doxyfile', 'scripts/*.py', 'proofs/cbmc/*.c', 'fuzz/*.c',
         'examples/*.py', 'examples/*.c', 'examples/CMakeLists.txt', 'testdata/manifest.json',
         'testdata/truth.json', 'testdata/weak.json', 'testdata/full.json', 'testdata/weak.fits',
-        'testdata/full.fits'
+        'testdata/full.fits', 'testdata/weak-truth.json', 'testdata/README.md'
 ]:
     for path in root.glob(pattern):
-        if path.is_file() and not path.is_symlink():
-            files[str(path.relative_to(root))] = path.read_bytes()
+        name = str(path.relative_to(root))
+        if name in tracked and path.is_file() and not path.is_symlink():
+            files[name] = path.read_bytes()
 files['Dockerfile'] = b'FROM agent-cmi-tools\nCOPY . /source/\n'
 buf = io.BytesIO()
 with tarfile.open(fileobj=buf, mode='w') as tar:

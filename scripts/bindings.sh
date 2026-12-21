@@ -41,5 +41,6 @@ PYTHONPATH="$base/site" python3 bindings/python/tests/scatter.py "$base/consumer
 PYTHONPATH="$base/site" python3 bindings/python/tests/spherical_parity.py "$base/consumer/bindings/typescript/tests/spherical_parity.mjs"
 PYTHONPATH="$base/site" python3 bindings/python/tests/halo_parity.py "$base/consumer/bindings/typescript/tests/halo_parity.mjs"
 PYTHONPATH="$base/site" python3 bindings/python/tests/posterior.py "$base/consumer/bindings/typescript/tests/posterior.mjs"
+PYTHONPATH="$base/site" python3 scripts/check-docs.py "$base/consumer"
 python3 scripts/check-version.py "$base"
 printf '%s\n' "$base" >build/checked-packages

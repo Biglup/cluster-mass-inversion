@@ -11,11 +11,30 @@ The [public umbrella](../lib/include/cmi/cmi.h) includes the [inversion interfac
 | [sampling.h](../lib/src/sampling.h) | Simulation state transitions and row retention |
 | [validation.h](../lib/src/validation.h) and [numeric.h](../lib/src/numeric.h) | Profile validation and the native or WASM math interface |
 
-The native C library owns quadrature, mass and potential responses, forward predictions, priors, likelihood and Metropolis sampling. It also computes spherical NFW profiles, combines convergence covariances and fits mass and concentration. It uses caller buffers, no heap allocation and no I/O. Python CFFI and the WebAssembly bridge use the same public C API. The WebAssembly instance has its own scratch memory. Each fit gets a new instance. Python and TypeScript still summarize the returned draws in their own languages. This allows full rank diagnostics and optional chains in Python and lighter summaries in the browser.
+The native C library owns quadrature, mass and potential responses, forward predictions, priors, likelihood and Metropolis sampling. It also computes spherical NFW profiles and covariance terms, fits mass and concentration and integrates their joint posterior on a grid. It uses caller buffers, no heap allocation and no I/O. Python CFFI and the WebAssembly bridge use the same public C API. The WebAssembly instance has its own scratch memory. Each fit gets a new instance. Python and TypeScript still summarize the returned draws in their own languages. This allows full rank diagnostics and optional chains in Python and lighter summaries in the browser.
+
+## Equation coverage
+
+Equation numbers follow [Umetsu, Pizzardo, Diaferio and Geller (2025), arXiv 2505.04694v2](https://arxiv.org/html/2505.04694v2). This is an independent radial implementation. The article describes additional observational and simulation work.
+
+| Equations | Calculation here | Inputs or limits |
+| --- | --- | --- |
+| 1, 5 to 7, 37 | [Distances, critical densities and source moments](cosmology.md) | Flat matter plus Λ, weighted source bins and a finite reference plane |
+| 2 to 4, 8 to 12, A1 to A5 | [Ring means and contrast](annuli.md), reduced shear and magnification counts | Effective source weights, subcritical predictions, supplied count normalization and slope |
+| 13 to 15 | Cumulative cylindrical masses for circular apertures via A2 | Supply the aperture measurements. Image reconstruction and critical curves are upstream |
+| 16 to 18, A8 | Amplitude from the square root of potential depth divided by depletion | Supply measured amplitudes. The model uses one depletion factor throughout the velocity range and does not infer anisotropy |
+| 19 to 23, 26 to 27, A6 to A7 | Disk, annuli, exterior power law, depletion and calibration | K = N+1, hence K+7 = N+8 coordinates. Use the order below. The A7 boundary uses continuous areas |
+| 24 to 25 | [Potential and Abel mass responses](../lib/src/prepare.c), signed mass on independent radii | Truncation at 20 Mpc/h. The potential is internal to the amplitude model |
+| 28 to 35 | [Metropolis sampling](../lib/src/sample.c) with log likelihood equal to minus half the sum of squared residuals in units of each error | Independent Gaussian errors, bounded priors, optional fixed coordinates and support checks |
+| 36, 40 | Posterior sample covariance and [fractional error and uncertainty](assurance.md#posterior-summaries) | Biweight centers for estimates. Scoring needs matching independent truth |
+| 38 to 39 | [Simulation geometry checks](reference-data.md) | No particle projection, galaxy selection, simulated noise or caustic extraction |
+| 41 and Section VI.2 | [Scatter and covariance](scatter.md), [NFW point estimates and marginal intervals](halo.md) | Supply spectra and a scatter prescription or both extra matrices. The covariance stays fixed during halo inference |
+
+The additional covariance prescriptions draw on [Umetsu et al. (2016), equations 21 to 23](https://arxiv.org/pdf/1507.04385v4#page=8). The [published apertures](reference-data.md#a2261-aperture-check) also come from that work. Neither comparison establishes agreement with the authors' software.
 
 ## Profile
 
-Use [weak.json](../testdata/weak.json) or [full.json](../testdata/full.json). Provide kind (synthetic or observed), source, physical edges in Mpc/h, velocity_radii strictly inside (2,20) Mpc/h, sigma (critical surface density in 10^14 h solar masses/Mpc²), fg (dimensionless shear efficiency ratio ≥ 1) and calibration limits for shear efficiency, magnification efficiency, unlensed count normalization and count slope. Both bindings sample the four calibrations by default during fitting. With `fixed=true`, fits hold them at their interval midpoints. Prediction always uses the four values supplied in the parameter vector, even with `fixed=true`. Each value must lie within its interval.
+Use [weak.json](../testdata/weak.json) or [full.json](../testdata/full.json). Provide kind (synthetic or observed), source, strictly increasing physical edges in (0,20) Mpc/h, strictly increasing velocity_radii in (2,20) Mpc/h, sigma (critical surface density in 10^14 h solar masses/Mpc²), fg (dimensionless shear efficiency ratio ≥ 1) and calibration limits for shear efficiency, magnification efficiency, unlensed count normalization and count slope. Both bindings sample the four calibrations by default during fitting. With `fixed=true`, fits hold them at their interval midpoints. Prediction always uses the four values supplied in the parameter vector, even with `fixed=true`. Each value must lie within its interval.
 
 Aperture, shear, counts and amplitude are arrays of value and positive standard error. They represent cumulative projected mass in 10^14 solar masses/h, dimensionless reduced tangential shear, surface counts per square arcminute and projected velocity amplitude in km/s. The likelihood assumes independent errors. Include projection scatter exactly once. The input format does not support correlated measurement errors.
 
@@ -34,16 +53,30 @@ There is no scatter flag in a stored profile. Check the provenance of the uncert
 
 ## Simple C interface
 
-S aperture points precede W+1 weak bin edges, K = S+W+1. W must be positive. V is the number of velocities. D = S+2W+V. All arrays are contiguous doubles. Allocate a caller-owned buffer of CMI_MAX_INPUT doubles. Set its prefix to the following items in order.
+S aperture points precede W+1 weak bin edges, K = S+W+1. Require S ≥ 0, W ≥ 1, 2 ≤ K ≤ 64 and 1 ≤ V ≤ 32 velocity sites. These limits also apply to lensing-only input. D = S+2W+V. All arrays are contiguous doubles. Allocate a caller-owned buffer of CMI_MAX_INPUT doubles. Set its prefix to the following items in order.
 
 1. K, S, V, sigma, fg.
 2. K edges, then four low/high pairs.
 3. D measurements in aperture, shear, count, velocity order, then D standard errors in the same order.
 4. V velocity radii.
 
-Pass this compact length and the actual capacity to cmi_prepare. On success it replaces the final radii with two row-major V × (K+101) matrices and reports the expanded length. The first column of each spherical mass row stores the negated velocity radius in place of the central disk coefficient. Reading the profile restores that coefficient from the radius and the first bin edge. Retain the original profile to label outputs. The total of 13 + K + 2D + 2V(K+101) doubles must fit in `CMI_MAX_INPUT` (8192). Regenerate prepared buffers from the compact profile when upgrading. Supply the expanded length for all further calls. Failure invalidates the output. Validate caller-provided buffer lengths before crossing the ABI.
+Pass this compact length and the actual capacity to cmi_prepare. On success it replaces the final radii with two row-major V × (K+101) matrices (potential depth first, spherical mass second) and reports the expanded length. The first column of each spherical mass row stores the negated velocity radius in place of the central disk coefficient. Reading the profile restores that coefficient from the radius and the first bin edge. Retain the original profile to label outputs. The total of 13 + K + 2D + 2V(K+101) doubles must fit in `CMI_MAX_INPUT` (8192). **Regenerate prepared buffers from the compact profile when upgrading.** The radius encoding changes the old layout while retaining the same length and capacity. Supply the expanded length for all further calls. Failure invalidates the output. Validate caller-provided buffer lengths before crossing the ABI.
 
-The parameter vector comprises K convergence values, exterior normalization, power-law slope, velocity depletion factor, then the four calibrations. Allocate up to `CMI_MAX_PARAMETERS` doubles for this vector. A row contains these K+7 values, K projected masses, V spherical masses and D predicted measurements. With velocities off, ignore unused exterior coordinates, spherical masses and velocity predictions. Each cmi_sample call emits 1000 rows. Four streams use the seeds in the [manifest](../testdata/manifest.json), 7200 warmup sweeps and thinning 24.
+Use the following zero-based layout for a prediction or a retained sample. P = K+7 and T = P+K+V. A single row occupies T+D doubles.
+
+| Start | Count | Values |
+| --- | ---: | --- |
+| 0 | K | Disk convergence, then successive annular convergences |
+| K | 3 | Exterior convergence `kappa_ext`, slope `q`, depletion |
+| K+3 | 4 | `Wg`, `Wmu`, `n0`, `alpha` in the order of the calibration bounds |
+| P | K | Projected masses inside the edges |
+| P+K | V | Enclosed spherical masses at velocity sites |
+| T | S | Aperture masses at the first S edges |
+| T+S | W | Reduced shear |
+| T+S+W | W | Counts |
+| T+S+2W | V | Projected escape amplitudes |
+
+The first P columns are the parameter vector. Allocate up to `CMI_MAX_PARAMETERS` doubles for it. With velocities off, ignore the three inactive dynamical coordinates and the zero-filled spherical mass and amplitude columns. All input coordinates must still satisfy their priors. Each `cmi_sample` call emits 1000 rows. The bindings use four streams with the seeds in the [manifest](../testdata/manifest.json), 7200 warmup sweeps and thinning 24.
 
 ### Spherical diagnostics
 
@@ -64,23 +97,27 @@ Each summary gives `radii` and one row of `quantiles` per radius (16th, 50th and
 
 ### Model options
 
-Combine `CMI_VELOCITIES`, `CMI_FREE_CALIBRATION` and `CMI_EXACT_ANNULI` with bitwise OR as needed. With no flags set, the model uses lensing only and the discrete estimator. Without `CMI_FREE_CALIBRATION`, `cmi_sample` holds the calibrations at their interval midpoints. The flag has no effect on `cmi_predict`. Python enables velocities by default and TypeScript fits both likelihoods.
+Combine the [option bits](../lib/include/cmi/simple/flags.h) with bitwise OR as needed. With no flags set, the model uses lensing only and the discrete estimator. Without `CMI_FREE_CALIBRATION`, `cmi_sample` holds the calibrations at their interval midpoints. The flag has no effect on `cmi_predict`. Python enables velocities by default and TypeScript fits both likelihoods.
 
 | Operation | Python | TypeScript |
 | --- | --- | --- |
+| Require dynamical support without fitting velocity residuals | `fit(profile, physical_only=True)` | `fit(profile, undefined, { physicalOnly: true }).then(r => r.joint)` |
+| Hold depletion at seven | `fit(profile, fixed_depletion=True)` | `fit(profile, undefined, { fixedDepletion: true })` |
 | Predict with continuous ring areas | `predict(profile, parameters, exact_annuli=True)` | `predict(profile, parameters, true, { exactAnnuli: true })` |
 | Fit with continuous ring areas | `fit(profile, exact_annuli=True)` | `fit(profile, undefined, { exactAnnuli: true })` |
+
+Use `CMI_VELOCITIES | CMI_PHYSICAL_ONLY` as a control for `CMI_VELOCITIES`. Both require positive mass and depth at all velocity sites and sample the exterior parameters. Only the latter includes the amplitude residuals. Depletion has no likelihood constraint in the control. Add `CMI_FIXED_DEPLETION` to either dynamical fit to hold it at seven. Keep all other options identical in a comparison. These two sampling modifiers alone do not enable dynamics in C. Neither changes a supplied prediction vector. Python rejects either modifier with `velocities=False`. In TypeScript the modifiers apply to the `joint` branch only.
 
 [Annular integration](annuli.md) changes both the lensing mass at the edges and the mean convergence within each ring. The default follows the discrete Appendix A estimator. The alternative integrates a piecewise constant density. Dynamics use the continuous cylinder in either mode. The default lensing boundary can therefore differ from the dynamical one. A change of lensing likelihood can change the fitted dynamical parameters even when the response matrices stay fixed.
 
 ## Scientific assumptions
 
-[Sections IV and V and Appendix A](https://arxiv.org/html/2505.04694v2#S4) motivate the method. The implementation truncates the Abel and potential integrals at 20 Mpc/h, uses 40-point Gauss-Legendre quadrature and interpolates between 101 slope nodes spaced by 0.02. When a bound on the interpolation error allows a change of sign, the response is recomputed at the actual slope before checking support. The open slope interval, subcritical lensing checks and positive spherical mass and potential depth at velocity radii restrict posterior support. If the initial profile falls outside support, the sampler makes up to twelve attempts with zero exterior density and successively halved interior densities. This leaves the random sequence and successful starts unchanged. These choices and the numerical sampling schedule can affect comparisons with published estimates.
+[Sections IV and V and Appendix A](https://arxiv.org/html/2505.04694v2#S4) motivate the method. The implementation truncates the Abel and potential integrals at 20 Mpc/h, uses 40-point Gauss-Legendre quadrature and interpolates between 101 slope nodes spaced by 0.02. When a bound on the interpolation error allows a change of sign, the response is recomputed at the actual slope before checking support. Convergences at indices 0 through S have uniform bounds [0,5], the remaining weak bins and exterior normalization [0,1], and depletion [2,15]. Use the open slope interval (0,2) from the discussion of A7 even though Eq. 35 prints closed endpoints. Subcritical lensing checks and positive spherical mass and potential depth at velocity radii further restrict dynamical fits. These conditions allow negative mass in a shell between sites. If the initial profile falls outside support, the sampler makes up to twelve attempts with zero exterior density and successively halved interior densities. This leaves the random sequence and successful starts unchanged. These choices and the numerical sampling schedule can affect comparisons with published estimates.
 
 ## Spherical halo analysis
 
-The optional [spherical NFW fit](halo.md) uses the reconstructed convergence and its statistical sample covariance. Python stores the full covariance of active parameters. TypeScript stores the convergence block, computed from the same retained rows as the per-bin estimates. Both bindings pass the statistical matrix, its dimension and two additional K by K matrices to `cmi_compose_covariance`. Large-scale structure and intrinsic scatter require external estimates and are separate from the measurement errors in the inversion.
+The optional [spherical NFW fit](halo.md) uses the reconstructed convergence and its statistical sample covariance. Python stores the full covariance of active parameters. TypeScript stores the convergence block, computed from the same retained rows as the per-bin estimates. Both bindings pass the statistical matrix, its dimension and two additional K by K matrices to `cmi_compose_covariance`. For large-scale structure and intrinsic scatter supply these matrices directly or [compute them from external inputs](scatter.md). They are separate from the measurement errors in the inversion.
 
-The [projection](../lib/src/nfw.c) averages the untruncated halo over the disk and annuli. The [covariance calculation](../lib/src/covariance.c) validates all components and the [bounded solver](../lib/src/fit.c) uses a single Cholesky factor of their sum. This conditional fit cannot recover the authors' marginalized posterior.
+The [projection](../lib/src/nfw.c) averages the untruncated halo over the disk and annuli. The [covariance calculation](../lib/src/covariance.c) validates all components and the [bounded solver](../lib/src/fit.c) uses a single Cholesky factor of their sum. This gives a conditional least-squares point estimate. The separate [posterior integral](halo.md#marginalized-halo-intervals) uses the same fixed total covariance to marginalize over log mass and log concentration. Both depend on the adopted covariance and critical densities.
 
 The [A2261 comparison](reference-data.md) uses four published apertures. Full comparisons still require the original calibrated observables, errors, source information and covariance terms for A2261 and the projected TNG300-1 data and truth vectors. A fixed author-supplied parameter vector with masses, potential, amplitudes and likelihoods would help settle the outer boundary convention.
