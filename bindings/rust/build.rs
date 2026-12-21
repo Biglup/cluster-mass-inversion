@@ -14,7 +14,7 @@ fn run(command: &mut Command) {
     assert!(status.success(), "{command:?} failed with {status}");
 }
 
-/** Compile the forward model and cosmology with separate floating-point operations. */
+/** Compile the numerical core with separate floating-point operations. */
 fn main() {
     let target = env::var("CARGO_CFG_TARGET_OS").unwrap();
     assert!(
@@ -37,7 +37,17 @@ fn main() {
 
     let mut archive = Command::new(ar);
     archive.arg("crs").arg(out.join("libcmi.a"));
-    for name in ["prepare", "model", "cosmology"] {
+    for name in [
+        "prepare",
+        "model",
+        "cosmology",
+        "sample",
+        "nfw",
+        "covariance",
+        "fit",
+        "posterior",
+        "scatter",
+    ] {
         let object = out.join(format!("{name}.o"));
         run(Command::new(&cc)
             .args(["-std=c11", "-O2", "-fPIC", "-ffp-contract=off", "-I"])

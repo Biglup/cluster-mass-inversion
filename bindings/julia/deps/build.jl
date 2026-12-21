@@ -25,11 +25,12 @@ function source_root(directory)
     return joinpath(directory, prefix)
 end
 
-"""Build the three C11 translation units needed for forward modeling and distances."""
+"""Build the shared C11 numerical core."""
 function build(directory)
     lib = joinpath(source_root(directory), "lib")
     headers = joinpath(lib, "include")
-    sources = joinpath.(lib, "src", ["prepare.c", "model.c", "cosmology.c"])
+    sources = joinpath.(lib, "src", ["prepare.c", "model.c", "cosmology.c", "sample.c", "nfw.c",
+                                         "covariance.c", "fit.c", "posterior.c", "scatter.c"])
     all(isfile, sources) || error("Set CMI_SOURCE to the checkout containing lib/src")
     compiler = get(ENV, "CC", "cc")
     shared = Sys.isapple() ? "-dynamiclib" : "-shared"

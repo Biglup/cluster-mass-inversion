@@ -7,7 +7,7 @@
 /* INCLUDES ******************************************************************/
 
 import {
-  DRAWS_PER_CHAIN, MASS_TOLERANCE, SEEDS, TOTAL_DRAWS, massBands, sampleCovariance, summarize,
+  DRAWS_PER_CHAIN, MASS_TOLERANCE, SEEDS, TOTAL_DRAWS, massBands, sampleCovariance, summarize, rankDiagnostics,
 } from './diagnostics.js';
 import { wasm } from './wasm.js';
 
@@ -76,6 +76,8 @@ export interface FitOptions extends AnnularOptions {
   fixedDepletion?: boolean;
   /** Request signed mass bands on an independent grid in Mpc/h. */
   massRadii?: number[] | Float64Array;
+  /** Retain all four chains of prediction rows in native column order. */
+  keepDraws?: boolean;
 }
 
 /** Buffers and calls exported by one instance of the WebAssembly bridge. */
@@ -141,6 +143,9 @@ export interface MassBands {
 
 /** Posterior summaries for one choice of likelihood channels. */
 export interface Fit {
+  /** Only present when requested. Each chain has 1000 rows of the given width. */
+  draws?: Float64Array;
+  width?: number;
   density: Estimate[];
   /** Sample covariance of the convergence draws in disk and annulus order. */
   covariance?: number[][];
@@ -150,6 +155,9 @@ export interface Fit {
   mass_bands?: MassBands | null;
   parameters: number;
   maxSplit: number;
+  /** Active parameter diagnostics in native column order. */
+  rhat: number[];
+  bulkEss: number[];
   F: Estimate | null;
   predicted: Estimate[];
 }
@@ -314,7 +322,7 @@ function optionFlag(value: boolean | undefined, flag: number): number {
 
 /** Apply the annular convention to both branches and the dynamical controls only to joint fits. */
 function modelFlags(profile: Profile, options: FitOptions, sampling = false): { lens: number; joint: number } {
-  const keys = sampling ? ['exactAnnuli', 'physicalOnly', 'fixedDepletion', 'massRadii'] : ['exactAnnuli'];
+  const keys = sampling ? ['exactAnnuli', 'physicalOnly', 'fixedDepletion', 'massRadii', 'keepDraws'] : ['exactAnnuli'];
   if (
     !options ||
     typeof options !== 'object' ||
@@ -445,17 +453,21 @@ function derivedBands(input: Prepared, draws: Float64Array, radii: number[]): Ma
 }
 
 /** Select masses and predicted channels for one likelihood. */
-function run(input: Prepared, flags: number, tick: (done: number) => void, radii?: number[]): Fit {
+function run(
+  input: Prepared, flags: number, tick: (done: number) => void, keepDraws: boolean, radii?: number[],
+): Fit {
   const { width, bins, velocities, parameters } = input;
   const draws = sample(input, flags, tick);
   const summary = Array.from({ length: width }, (_, column) => summarize(draws, width, column));
   const active = activeParameters(summary, input, flags);
+  const diagnostics = active.map(estimate => rankDiagnostics(draws, width, summary.indexOf(estimate)));
 
   const joint = (flags & VELOCITIES) !== 0;
   const sphericalStart = parameters + bins;
   const channelStart = sphericalStart + velocities;
 
   return {
+    ...(keepDraws ? { draws, width } : {}),
     density: summary.slice(0, bins),
     covariance: sampleCovariance(draws, width, bins),
     mass: summary.slice(parameters, sphericalStart),
@@ -463,6 +475,8 @@ function run(input: Prepared, flags: number, tick: (done: number) => void, radii
     velocity_diagnostics: joint ? massBands(input.velocityRadii, draws, width, sphericalStart) : null,
     mass_bands: joint && radii ? derivedBands(input, draws, radii) : null,
     parameters: active.length,
+    rhat: diagnostics.map(value => value.rhat),
+    bulkEss: diagnostics.map(value => value.bulkEss),
     maxSplit: Math.max(...active.map((estimate) => estimate.split as number)),
     F: joint ? summary[bins + DYNAMICAL_PARAMETERS - 1] : null,
     predicted: summary.slice(channelStart, joint ? width : width - velocities),
@@ -670,10 +684,11 @@ export async function fit(
   options: FitOptions = {},
 ): Promise<{ lens: Fit; joint: Fit }> {
   const { lens, joint } = modelFlags(profile, options, true);
+  const keepDraws = optionFlag(options.keepDraws, 1) === 1;
   const radii = options.massRadii === undefined ? undefined : massGrid(options.massRadii);
   const input = await prepare(profile);
 
-  return { lens: run(input, lens, tick), joint: run(input, joint, tick, radii) };
+  return { lens: run(input, lens, tick, keepDraws), joint: run(input, joint, tick, keepDraws, radii) };
 }
 
 /** Return relative absolute profile error and fractional uncertainty against independent truth (Eq. 40). */

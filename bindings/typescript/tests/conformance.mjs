@@ -175,7 +175,7 @@ async function frozen() {
 /** Check that only the dynamical branch uses the selected controls. */
 async function controls(profile, truth, discrete) {
   const invalid = [
-    { fixedDepletion: 1 }, { physicalOnly: 'false' }, { unknown: true }, { unknown: undefined },
+    { keepDraws: 1 }, { fixedDepletion: 1 }, { physicalOnly: 'false' }, { unknown: true }, { unknown: undefined },
     Object.create({ physicalOnly: 'false' }), Object.defineProperty({}, 'fixedDepletion', { value: 1 }),
   ];
   for (const options of invalid) {
@@ -203,9 +203,16 @@ async function controls(profile, truth, discrete) {
 /** Check the callback sequence and both fit branches with the opt-in convention. */
 async function annuli(profile, truth, discrete) {
   const progress = [];
-  const exact = await fit(profile, (done) => progress.push(done), { exactAnnuli: true });
+  const exact = await fit(profile, (done) => progress.push(done), { exactAnnuli: true, keepDraws: true });
   assert.deepStrictEqual(progress, [1, 2, 3, 4, 5, 6, 7, 8]);
   for (const key of ['lens', 'joint']) {
+    assert.strictEqual(discrete[key].draws, undefined);
+    const { width, draws, density } = exact[key];
+    assert.strictEqual(draws.length, width * 4000);
+    const series = draws.filter((_, i) => i % width === 0);
+    const mean = series.reduce((s, x) => s + x, 0) / series.length;
+    const variance = series.reduce((s, x) => s + (x - mean) ** 2, 0) / (series.length - 1);
+    assert(Math.abs(density[0].sd - Math.sqrt(variance)) < 1e-12);
     assert.notDeepStrictEqual(exact[key].density, discrete[key].density);
     assert.strictEqual(exact[key].parameters, discrete[key].parameters);
     assert.strictEqual(exact[key].predicted.length, discrete[key].predicted.length);
@@ -359,6 +366,10 @@ async function main() {
     if (entry.file === 'weak.json') {
       scores('lensing', result.lens, truth, reference.eq40.lensing, 0.2887082207);
       scores('joint', result.joint, truth, reference.eq40.joint, 0.2855113546);
+      assert.strictEqual(result.joint.rhat.length, result.joint.parameters);
+      assert.strictEqual(result.joint.bulkEss.length, result.joint.parameters);
+      assert(result.joint.bulkEss.every(value => value > 0 && value <= 4000));
+      console.log('Rank diagnostics', Math.max(...result.joint.rhat), Math.min(...result.joint.bulkEss));
       await invertedHalo(weak, result);
       await annuli(weak, truth, result);
       await controls(weak, truth, result);

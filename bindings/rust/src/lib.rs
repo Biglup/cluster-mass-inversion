@@ -2,9 +2,15 @@
 // Copyright 2026 Biglup Labs
 // SPDX-License-Identifier: Apache-2.0
 
-//! Lensing and escape velocity predictions for a calibrated radial cluster profile.
+//! Radial lensing and velocity inference, spherical masses, halo fits and cosmology.
 
+mod halo;
 mod native;
+mod ranks;
+mod sampling;
+
+pub use halo::*;
+pub use sampling::*;
 
 use std::fmt;
 
@@ -115,6 +121,7 @@ impl Default for Options {
 #[derive(Debug)]
 pub struct Prepared {
     input: Vec<f64>,
+    velocities: Vec<f64>,
     parameters: usize,
     width: usize,
     fixed: bool,
@@ -171,7 +178,17 @@ pub fn prepare(profile: &Profile<'_>) -> Result<Prepared, Error> {
     }
     input.extend_from_slice(profile.velocity_radii);
 
-    let count = input.len();
+    prepare_compact(&input, profile.fixed)
+}
+
+/// Prepare the numeric input layout documented for cmi_prepare, with final errors.
+/// The caller retains provenance and supplies the calibration mode separately.
+pub fn prepare_compact(compact: &[f64], fixed: bool) -> Result<Prepared, Error> {
+    let count = compact.len();
+    if !(5..=native::MAX_INPUT).contains(&count) {
+        return Err(Error::Dimensions);
+    }
+    let mut input = compact.to_vec();
     let mut length = 0;
     input.resize(native::MAX_INPUT, 0.0);
     check(unsafe {
@@ -184,13 +201,19 @@ pub fn prepare(profile: &Profile<'_>) -> Result<Prepared, Error> {
     })?;
     input.truncate(length as usize);
 
+    // cmi_prepare validates all dimensions and the exact input length before success.
+    let bins = input[0] as usize;
+    let apertures = input[1] as usize;
+    let velocities = input[2] as usize;
+    let weak = bins - apertures - 1;
     let parameters = bins + EXTRA_PARAMETERS;
     let observations = apertures + 2 * weak + velocities;
     Ok(Prepared {
         input,
+        velocities: compact[count - velocities..].to_vec(),
         parameters,
         width: parameters + bins + velocities + observations,
-        fixed: profile.fixed,
+        fixed,
     })
 }
 

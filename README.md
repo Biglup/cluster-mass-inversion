@@ -10,15 +10,19 @@
 <a href="LICENSE"><img alt="Apache License 2.0" src="https://img.shields.io/badge/license-Apache_2.0-365872"></a>
 </p>
 
-[Quick start](#quick-start) · [Bindings](#language-bindings) · [C API](#c-interface) · [Verification](#engineering-and-verification) · [Method](docs/architecture.md)
+[Interactive laboratory](https://cluster-mass-inversion.biglup.io/) · [Quick start](#quick-start) · [Bindings](#language-bindings) · [C API](#c-interface) · [Verification](#engineering-and-verification) · [Method](docs/architecture.md)
 
 ## What can you measure?
 
+[Try the comparison in your browser](https://cluster-mass-inversion.biglup.io/#laboratory) with a synthetic cluster, then [see the code for each language](https://cluster-mass-inversion.biglup.io/#library). The Abell 2261 example uses four published projected masses for a separate comparison with a spherical halo model.
+
 How much does a measurement of galaxy escape velocities change a cluster mass estimate? Fit the same calibrated radial profile twice, once with lensing alone and once with the velocity measurements included. Compare convergence and projected mass in each bin. With dynamics enabled, you can also inspect spherical mass on a separate radial grid.
 
-![Eleven synthetic bins. Joint and lensing-only estimates overlap closely and depart from the known input in several bins. Posterior spread decreases by 14 percent in the outermost bin.](docs/figures/profile.svg)
+![Eleven synthetic bins. Both fits miss the input convergence by over two posterior standard deviations in several bins. Inverse standard deviation rises 16.2% in the last bin. Joint spherical mass falls between some velocity sites.](docs/figures/profile.svg)
 
-In this [synthetic example](testdata/README.md), the fractional convergence error ([Eq. 40](https://arxiv.org/html/2505.04694v2#S5.SS6)) falls from **0.3431 to 0.3343**. The upper panel offsets the markers for legibility. Both fits use identical radii. The lower panel shows the percent decrease in posterior standard deviation, 100 × (1 − σ joint / σ lensing). Spread decreases in eight bins and increases in three. In the last bin a **14.0% decrease in σ** corresponds to a **16.2% increase in 1/σ**. [Regenerate the chart](examples/profile_figure.py) with the installed Python binding.
+In this [synthetic example](testdata/README.md), the fractional convergence error ([Eq. 40](https://arxiv.org/html/2505.04694v2#S5.SS6)) falls from **0.3431 to 0.3343**. A shows the input and biweight estimates of convergence. B divides each estimate's residual by its posterior standard deviation σ. The markers in A and B are offset for clarity. C shows the change in precision (1/σ), up **16.2%** in the last bin. A through C use the same nonuniform outer radii on a log scale. D shows joint biweight estimates of enclosed spherical mass at the velocity radii. Whiskers and shading mark the marginal 16th to 84th percentiles. [Regenerate the chart](examples/profile_figure.py) with the installed Python binding.
+
+Across [72 paired noise trials for nine synthetic halos](docs/validation.md), the joint fit reduced mean error from 0.1684 to 0.1661 but improved on lensing alone in only **36 of 72** trials. It improved on the positivity-only control in **52 of 72**. The largest mean reductions occurred at the lowest mass.
 
 **Check the mass profile.** The joint fit includes velocity measurements and requires positive enclosed mass and potential depth at each velocity radius. The chart reflects both changes. To isolate the effect of the velocity residuals, use the [control with the same positivity checks](docs/architecture.md#model-options). Enclosed mass still decreases between some adjacent velocity sites in [3,821 of 4,000 joint draws](docs/assurance.md#posterior-summaries) for this profile and 2,302 of 4,000 for the four-channel example. Inspect [signed shell masses](docs/architecture.md#spherical-diagnostics) before interpreting a reconstruction as a physical model.
 
@@ -71,7 +75,9 @@ The [C example](examples/predict.c) predicts an escape amplitude of **629.627 km
 
 ## Language bindings
 
-All four bindings use the C11 core for forward predictions, signed spherical masses and cosmological distances. **Use Python or TypeScript for posterior sampling and uncertainty intervals.** The [v0.1.0 release](https://github.com/Biglup/cluster-mass-inversion/releases/tag/v0.1.0) includes all four packages and checksums.
+**Development checkout.** All four bindings expose the C11 forward model, calibrated source efficiencies, lensing and joint sampling, convergence covariance, signed mass bands, NFW fits and posterior intervals. See the [binding comparison](bindings/README.md#scientific-operations) for names, data layouts and limitations.
+
+**Published 0.1.0 packages.** Use Python or TypeScript for sampling with this release. The Rust and Julia packages at this version support predictions, signed spherical masses and distances. Their expanded APIs require the development checkout. The [v0.1.0 release](https://github.com/Biglup/cluster-mass-inversion/releases/tag/v0.1.0) includes all four packages and checksums.
 
 | Binding and guide | Registry | Install 0.1.0 | Runnable example |
 | --- | --- | --- | --- |
