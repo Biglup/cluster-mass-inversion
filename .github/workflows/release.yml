@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 jobs:
-  packages:
+  archives:
     name: Build, install and test Python and npm archives
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -38,17 +38,133 @@ jobs:
       - name: Test the manylinux wheel and checksum the release files
         run: |
           base="$(cat build/checked-packages)"
-          mkdir -p packages/python packages/npm
-          cp "$base"/python/*.tar.gz packages/python/
-          cp "$base"/npm/*.tgz packages/npm/
+          mkdir dist
+          cp "$base"/python/*.tar.gz "$base"/npm/*.tgz dist/
           export PATH="/usr/bin:$PATH"
-          PYTHONPATH="$RUNNER_TEMP/repair" "$RUNNER_TEMP/repair/bin/auditwheel" repair "$base"/wheels/*.whl -w packages/python
-          export PATH="/usr/lib/llvm-18/bin:/usr/bin:$PATH"
-          python3 -m pip install --no-index --no-deps --target "$base/repaired" packages/python/*.whl
+          PYTHONPATH="$RUNNER_TEMP/repair" "$RUNNER_TEMP/repair/bin/auditwheel" repair "$base"/wheels/*.whl -w dist
+          python3 -m pip install --no-index --no-deps --target "$base/repaired" dist/*.whl
           PYTHONPATH="$base/repaired" python3 bindings/python/tests/conformance.py
           PYTHONPATH="$base/repaired" python3 bindings/python/examples/predict.py
+          cd dist
+          LC_ALL=C
+          sha256sum * >SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: dist-ubuntu-24.04-3.12
+          if-no-files-found: error
+          path: dist/
+
+  wheels:
+    needs: archives
+    name: CPython ${{ matrix.python }} on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+        python: ['3.11', '3.12', '3.13']
+        exclude:
+          - os: ubuntu-24.04
+            python: '3.12'
+    env:
+      OPENBLAS_NUM_THREADS: 1
+      OMP_NUM_THREADS: 1
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: dist-ubuntu-24.04-3.12
+          path: archives
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Build from the checked source archive
+        run: |
+          (cd archives && shasum -a 256 --check SHA256SUMS)
+          python -m pip install pip==25.2 setuptools==80.9.0 wheel==0.45.1 cffi==1.17.1
+          python -m pip install --only-binary=:all: numpy==2.2.6 scipy==1.15.3 astropy==7.1.0
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            test "$(uname -m)" = arm64
+            export ARCHFLAGS="-arch arm64" MACOSX_DEPLOYMENT_TARGET=11.0
+          else
+            test "$(uname -m)" = x86_64
+          fi
+          python -m pip wheel --no-index --no-deps --no-build-isolation -w wheels archives/*.tar.gz
+          mkdir dist
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            python -m pip install auditwheel==6.4.2 patchelf==0.17.2.2
+            auditwheel repair wheels/*.whl -w dist
+          else
+            cp wheels/*.whl dist/
+          fi
+      - name: Exercise the installed wheel on the build platform
+        run: |
+          python -m pip install --no-index --no-deps dist/*.whl
+          python -I bindings/python/tests/conformance.py
+          python -I bindings/python/examples/predict.py
+          cd dist
+          shasum -a 256 *.whl >SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: dist-${{ matrix.os }}-${{ matrix.python }}
+          if-no-files-found: error
+          path: dist/
+
+  rust:
+    name: Rust 1.85
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.85.1 --profile minimal --component clippy,rustfmt
+      - working-directory: bindings/rust
+        env:
+          RUSTUP_TOOLCHAIN: '1.85.1'
+        run: bash check.sh
+
+  julia:
+    name: Julia 1.10
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: julia-actions/setup-julia@fa02766e078afaaf09b14210362cee14137e6a32
+        with:
+          version: '1.10'
+      - working-directory: bindings/julia
+        run: bash check.sh
+
+  packages:
+    name: Verify and collect tested packages
+    runs-on: ubuntu-24.04
+    needs: [archives, wheels]
+    outputs:
+      manifest: ${{ steps.check.outputs.manifest }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Test release validation offline
+        run: python3 scripts/test_release.py
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: dist-*
+          path: incoming
+      - name: Check platform coverage, archive metadata and checksums
+        id: check
+        run: |
+          python3 scripts/release.py incoming packages
+          python3 scripts/check-version.py packages --release
           cd packages
-          sha256sum python/* npm/* | tee SHA256SUMS
+          sha256sum --check SHA256SUMS
+          echo "manifest=$(sha256sum SHA256SUMS | cut -d' ' -f1)" >>"$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: checked-packages
@@ -65,7 +181,7 @@ jobs:
 
   publish:
     if: github.event_name == 'push' && github.ref_type == 'tag' && vars.CMI_PUBLISH == 'true'
-    needs: [packages, native, analysis]
+    needs: [packages, rust, julia, native, analysis]
     strategy:
       fail-fast: false
       matrix:
@@ -83,7 +199,13 @@ jobs:
           path: packages
       - name: Verify the checked artifacts
         working-directory: packages
-        run: sha256sum --check SHA256SUMS
+        env:
+          MANIFEST: ${{ needs.packages.outputs.manifest }}
+        run: |
+          echo "$MANIFEST  SHA256SUMS" | sha256sum --check
+          sha256sum --check SHA256SUMS
+          LC_ALL=C
+          sha256sum npm/* python/* | diff - SHA256SUMS
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: matrix.registry == 'npm'
         with:

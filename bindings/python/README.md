@@ -2,9 +2,27 @@
 
 Fit calibrated radial lensing profiles with or without projected escape velocities. The `cmi` module calls the native C11 core through CFFI. It returns NumPy arrays, including optional chain draws, and computes convergence diagnostics with SciPy.
 
-[Source](https://github.com/Biglup/cluster-mass-inversion) · [Tested archives](https://github.com/Biglup/cluster-mass-inversion/actions/workflows/release.yml) · [PyPI destination after publication](https://pypi.org/project/cluster-mass-inversion/)
+[Source](https://github.com/Biglup/cluster-mass-inversion) · [Tested archives](https://github.com/Biglup/cluster-mass-inversion/actions/workflows/release.yml) · [PyPI](https://pypi.org/project/cluster-mass-inversion/)
 
-## Install the preview
+## Install from PyPI
+
+If version 0.1.0 is available on PyPI, install it in a virtual environment. Omit `[fits]` if you do not need Astropy.
+
+```sh
+python3 -m pip install "cluster-mass-inversion[fits]==0.1.0"
+```
+
+## Install from checked archives
+
+Extract [checked-packages](https://github.com/Biglup/cluster-mass-inversion/blob/main/docs/releases.md#verify-the-archives), verify its checksums and select a wheel from the local directory. Use a virtual environment with CFFI, NumPy and SciPy installed. Add Astropy for FITS.
+
+```sh
+python3 -m pip install --no-index --find-links=python --only-binary=:all: cluster-mass-inversion==0.1.0
+```
+
+Wheels cover CPython 3.11, 3.12 and 3.13 on Linux x86_64 and macOS arm64. To compile the source archive, use `python3 -m pip install python/*.tar.gz`.
+
+## Build from a checkout
 
 From the repository root, in a virtual environment with Python development headers and a C11 compiler, run the following commands. The optional FITS reader needs Astropy.
 
@@ -12,8 +30,6 @@ From the repository root, in a virtual environment with Python development heade
 python3 -m pip install "./bindings/python[fits]"
 python3 bindings/python/examples/predict.py
 ```
-
-Alternatively, unzip the checked-packages artifact and run `python3 -m pip install python/*.tar.gz`. Install Astropy separately for FITS input. The source archive includes the native code. The wheel in the artifact targets the CPython and Linux platform shown in its filename.
 
 ## Compare two fits
 

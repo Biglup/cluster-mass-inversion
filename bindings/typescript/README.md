@@ -2,11 +2,27 @@
 
 Run the C11 radial mass solver in Node or a modern browser. The ESM package embeds WebAssembly and imports math functions from JavaScript. No backend or separate WASM fetch is required.
 
-[Source](https://github.com/Biglup/cluster-mass-inversion) · [Tested archives](https://github.com/Biglup/cluster-mass-inversion/actions/workflows/release.yml) · [npm destination after publication](https://www.npmjs.com/package/@biglup/cluster-mass-inversion)
+[Source](https://github.com/Biglup/cluster-mass-inversion) · [Tested archives](https://github.com/Biglup/cluster-mass-inversion/actions/workflows/release.yml) · [npm](https://www.npmjs.com/package/@biglup/cluster-mass-inversion)
 
-## Install the preview
+## Install from npm
 
-Download and extract the checked-packages artifact. In a Node 18+ application run `npm install ./npm/*.tgz` from the extracted directory. For a checkout build, install a wasm32-capable Clang and wasm-ld, Python 3, npm and TypeScript. From the repository root run the following commands.
+Use Node 18 or later. If version 0.1.0 is available on npm, run the following command in your application.
+
+```sh
+npm install @biglup/cluster-mass-inversion@0.1.0
+```
+
+## Install from checked archives
+
+Download and [verify the checked-packages artifact](https://github.com/Biglup/cluster-mass-inversion/blob/main/docs/releases.md#verify-the-archives) and install the extracted tarball.
+
+```sh
+npm install ./npm/biglup-cluster-mass-inversion-0.1.0.tgz
+```
+
+## Build from a checkout
+
+For a checkout build, install a wasm32-capable Clang and wasm-ld, Python 3, npm and TypeScript. From the repository root run the following commands.
 
 ```sh
 cd bindings/typescript

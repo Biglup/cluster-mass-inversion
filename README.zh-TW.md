@@ -2,9 +2,9 @@
 
 [English](README.md) · [C 介面](lib/include/cmi/cmi.h) · [Python](bindings/python/README.md) · [TypeScript 與 WebAssembly](bindings/typescript/README.md)
 
-這套 C11 函式庫用來比較兩種星系團質量估計結果。一種只使用重力透鏡觀測，另一種再加入投影逃逸速度。兩種語言的繫結共用同一套 C 核心，計算徑向質量剖面及其不確定性。
+這套 C11 函式庫用來比較兩種星系團質量估計結果。一種只使用重力透鏡觀測，另一種再加入投影逃逸速度。各語言的繫結共用同一套 C 核心，計算徑向質量剖面及其不確定性。
 
-目前為研究用預覽版，獨立實作了 [Umetsu 等人（2025）](https://doi.org/10.3847/1538-4357/aded91) 的 CLUMI+ 徑向反演方法，並採用 [Umetsu 等人（2016）](https://doi.org/10.3847/0004-637X/821/2/116) 的共變異數計算方法。尚未重現論文中 IllustrisTNG 或 Abell 2261 的結果，也未獲原作者或研究機構背書。
+本專案供研究使用，獨立實作了 [Umetsu 等人（2025）](https://doi.org/10.3847/1538-4357/aded91) 的 CLUMI+ 徑向反演方法，並採用 [Umetsu 等人（2016）](https://doi.org/10.3847/0004-637X/821/2/116) 的共變異數計算方法。尚未重現論文中 IllustrisTNG 或 Abell 2261 的結果，也未獲原作者或研究機構背書。
 
 ## 試用合成資料
 
@@ -35,4 +35,13 @@ python3 examples/compare.py
 
 詳見[方程式與實作範圍](docs/architecture.md#equation-coverage)、[來源星系與距離校正](docs/cosmology.md)及[已發表的孔徑質量與尚缺的觀測資料](docs/reference-data.md)。升級後請從原始精簡輸入重新產生[預先計算的 C 緩衝區](docs/architecture.md#simple-c-interface)。
 
-可從 [GitHub Actions](https://github.com/Biglup/cluster-mass-inversion/actions/workflows/release.yml) 的成功執行紀錄下載 checked-packages 預覽套件。尚未發布至 PyPI 或 npm。
+## 語言繫結與安裝
+
+Python 與 TypeScript 的 0.1.0 研究版尚未發布至 PyPI 或 npm。可從 [GitHub Actions](https://github.com/Biglup/cluster-mass-inversion/actions/workflows/release.yml) 的成功執行紀錄下載 checked-packages。解壓縮後先[驗證 SHA-256 校驗碼](docs/releases.md#verify-the-archives)，再依需求安裝。使用 Python wheel 前，請先在虛擬環境安裝 CFFI、NumPy 與 SciPy。
+
+```sh
+python3 -m pip install --no-index --find-links=python --only-binary=:all: cluster-mass-inversion==0.1.0
+npm install ./npm/biglup-cluster-mass-inversion-0.1.0.tgz
+```
+
+Linux x86_64 與 macOS arm64 提供 CPython 3.11、3.12、3.13 的 wheel 檔。其他平台可由原始碼編譯。[Rust 1.85](bindings/rust/README.md) 及 [Julia 1.10](bindings/julia/README.md) 繫結須由原始碼建置，可準備輸入資料、進行前向預測、計算球內質量與宇宙學距離。後驗取樣請使用 Python 或 TypeScript。

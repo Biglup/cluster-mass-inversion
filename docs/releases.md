@@ -1,18 +1,23 @@
 # Binding packages and releases
 
-The [workflow](../.github/workflows/release.yml) follows the build, install and publish sequence of [twdiw-verify](https://github.com/Biglup/twdiw-verify/blob/3f2ef9b1690f01a9e97748c615781c4d72721b09/.github/workflows/release.yml). Package publication is disabled by default.
+The Python and npm packages are prepared for the first 0.1.0 research release. Both packages await publication. The [workflow](../.github/workflows/release.yml) runs on pull requests, pushes to main, version tags and manual requests. Only a pushed release tag can trigger automated publication.
 
-## Inspect a preview
+## Verify the archives
 
-A pull request, a push to main or a manual run builds both distributions. Open the [workflow runs](https://github.com/Biglup/cluster-mass-inversion/actions/workflows/release.yml), choose the relevant commit and download checked-packages. Artifacts are temporary and may require a signed-in GitHub account. Extract the archive before running `sha256sum -c SHA256SUMS`.
+Choose the reviewed commit in [Binding packages](https://github.com/Biglup/cluster-mass-inversion/actions/workflows/release.yml). Download **checked-packages**, extract it and verify all eight entries from the extracted directory. Use `sha256sum -c SHA256SUMS` on Linux or `shasum -a 256 -c SHA256SUMS` on macOS. Stop if any checksum fails.
 
-- The Python source distribution contains the native implementation and headers. CI builds a wheel from that archive, installs it and compares JSON and FITS fits. The packaging job uses [auditwheel](https://pypi.org/project/auditwheel/) to produce a manylinux wheel and reruns [conformance](../bindings/python/tests/conformance.py) and the [prediction example](../bindings/python/examples/predict.py) against that repaired wheel. The broader [binding suite](../scripts/bindings.sh), including cross-language comparisons and the documentation examples, runs before repair. The filename gives the supported Python and platform tags. Other platforms have no prebuilt wheel in this workflow.
-- The npm tarball embeds the compiled WASM, ESM entry point and TypeScript declarations. CI installs it outside the package tree, type-checks a consumer and exercises both synthetic profiles.
-- [Version checks](../scripts/check-version.py) inspect the archives and compare Python and npm preview versions with VERSION. The unit tests and two-bin examples run before artifact upload.
+| Contents | Checks before upload |
+| --- | --- |
+| Python source distribution with C sources and headers | Build from the archive, install in isolation, compare JSON and FITS fits and run the [binding suite](../scripts/bindings.sh) including documentation examples |
+| CPython 3.11, 3.12 and 3.13 wheels for Linux x86_64 | Repair with [auditwheel](https://pypi.org/project/auditwheel/), install the repaired manylinux wheel and run [conformance](../bindings/python/tests/conformance.py) and [prediction](../bindings/python/examples/predict.py) on Linux |
+| CPython 3.11, 3.12 and 3.13 wheels for macOS arm64 | Install and run the same checks on Apple silicon |
+| npm tarball with WebAssembly, ESM and TypeScript declarations | Install the packed tarball outside the source tree, type-check a consumer and exercise both synthetic profiles |
 
-## First publication
+The Linux 3.12 job supplies the source archive for all five other wheels. The [collector](../scripts/release.py) verifies each runner's checksums and wheel tags before assembling the final distribution. [Metadata checks](../scripts/check-version.py) compare package names, versions, licenses and notices. Run `python3 scripts/test_release.py` on Linux to test the collector offline.
 
-The [binding workflow](../.github/workflows/release.yml) generates the archives on a PR, a push to main or a manual run. Only a **pushed release tag** can publish. The workflow does not create a GitHub Release page.
+Follow the [Python](../bindings/python/README.md) or [npm](../bindings/typescript/README.md) installation instructions. The [Rust 1.85](../bindings/rust/README.md) and [Julia 1.10](../bindings/julia/README.md) source packages have independent Linux checks. Neither is uploaded to a registry by this workflow.
+
+## Automated publication
 
 ### Configure one trusted publisher per registry
 
@@ -29,34 +34,43 @@ Use the following exact identifiers. A GitHub environment named `release` is sep
 
 **PyPI.** If the project is new, add a [pending publisher](https://pypi.org/manage/account/publishing/) using these identifiers. PyPI [creates the project on first successful publication](https://docs.pypi.org/trusted-publishers/creating-a-project-through-oidc/). A pending publisher does not reserve the name.
 
-**npm.** [Trusted publishing requires an existing package](https://github.com/orgs/community/discussions/215216). Check the registry first. If the package already exists, confirm control of the package before configuring its publisher. For a new package, a maintainer with write access to the `@biglup` scope can publish a reviewed, explicitly approved preview once. This is a real public publication. Use a distinct prerelease version and the `preview` dist-tag to leave the first stable version available.
+**npm.** Confirm control of the `@biglup` scope and configure [trusted publishing](https://docs.npmjs.com/trusted-publishers/) in the package settings. If the package does not exist, follow the [manual first publication](#manual-first-publication) procedure before configuring trusted publishing for later versions. The workflow uses OpenID Connect and requests npm provenance.
 
-For the current preview, extract the checked-packages artifact from the intended commit. In the extracted directory, use a current npm CLI and verify exactly which archive will be published.
+### Sign and push the release tag
 
-```sh
-sha256sum -c SHA256SUMS
-npm whoami
-npm publish ./npm/biglup-cluster-mass-inversion-0.1.0-dev.2.tgz --access public --tag preview --provenance=false --dry-run
-```
-
-A dry run does not upload anything or establish registry authorization. Only after explicit approval of a public preview, repeat the command without `--dry-run` and complete the registry authentication prompt. The local preview disables CI provenance for this one invocation. The [npm publish command](https://docs.npmjs.com/cli/v11/commands/npm-publish/) accepts the checked tarball directly. Configure [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/) for the existing package before the stable release. Automated publication uses provenance and OpenID Connect. There is no long-lived token fallback.
-
-### Prepare the first stable release
-
-1. Leave `CMI_PUBLISH` unset while reviewing the release PR. Keep [VERSION](../VERSION) at `0.1.0`, remove the `.dev2` suffix in [Python setup](../bindings/python/setup.py) and change [package.json](../bindings/typescript/package.json) from `0.1.0-dev.2` to `0.1.0`. Update the preview installation text, verify names, licenses and supported platforms, and review scientific limitations.
-2. Merge the reviewed change and check the **Binding packages** artifacts generated on main. Confirm that both packages have the intended stable version and verify the checksums. The current preview versions fail the [release tag check](../scripts/check-version.py).
-3. Once publication is authorized and both publishers are configured, set the Actions repository variable `CMI_PUBLISH=true` **before** pushing the tag. The workflow does not publish on manual dispatch.
-4. From the reviewed, signed release checkout, fetch main and compare the full commit ID with the approved commit. Create a signed annotated tag on that exact commit and push only that tag.
+1. Keep `CMI_PUBLISH` unset while reviewing the release. Confirm [VERSION](../VERSION), the [Python distribution](../bindings/python/setup.py) and [npm manifest](../bindings/typescript/package.json) agree on `0.1.0`. Review the research limitations, licenses and supported platforms.
+2. After merge, verify the checksums of the main build and test both local packages. Confirm the native, static analysis, Rust and Julia checks passed.
+3. Once both publishers are configured and publication is authorized, set the repository variable `CMI_PUBLISH=true` before pushing the tag. Manual dispatch cannot publish.
+4. Fetch main and compare the full commit ID with the reviewed release commit. Replace `APPROVED_COMMIT_SHA` with that ID. Sign and verify the annotated tag locally, then push only the tag.
 
 ```sh
 git fetch origin main --tags
 git log -1 --format='%H %s' origin/main
-# Replace the placeholder with the reviewed full commit ID before proceeding.
 git tag -s v0.1.0 APPROVED_COMMIT_SHA -m "Cluster Mass Inversion 0.1.0"
 git verify-tag v0.1.0
 git push origin refs/tags/v0.1.0
 ```
 
-5. Review the tag run before approving the `release` environment. The workflow checks ancestry on main, repeats package tests, native verification and static analysis, and checks SHA-256 sums before uploading. Verify both registry pages. If one registry succeeds and the other fails, correct the issue and rerun only the failed job. Do not move the tag or reuse an already published version.
+5. Verify the tag signature and commit again before approving the `release` environment. The workflow checks ancestry on main and tag agreement with both packages. It reruns all package checks, native verification and static analysis. Each publisher verifies the manifest digest and all eight archives before upload.
+6. Check both registry pages and unset `CMI_PUBLISH` after success. If one registry fails, correct the problem and rerun only the failed job. Never move the tag or reuse a published version.
 
-The current preview workflow tests local archives. Registry credentials and the publish jobs remain unverified until a real release.
+## Manual first publication
+
+If trusted publishing is unavailable, keep `CMI_PUBLISH` unset for both registries. Obtain explicit authorization for manual publication. Follow the review and [signed tag steps](#sign-and-push-the-release-tag) above, skipping the step that enables automated publication. Verify the tag signature and commit, wait for all checks on the tag to pass and [verify the archives](#verify-the-archives) from that exact tag run. Use a clean directory containing only the eight listed archives and their manifest.
+
+For PyPI, use a maintainer account with [Twine](https://twine.readthedocs.io/en/stable/) configured for the intended project. For npm, confirm the signed-in account has permission to publish to `@biglup`. Inspect both packages before uploading.
+
+```sh
+python3 -m twine check --strict python/*
+npm whoami
+npm publish ./npm/biglup-cluster-mass-inversion-0.1.0.tgz --access public --provenance=false --dry-run
+```
+
+The following commands make the approved archives public. Run each only for an authorized, unpublished version. The manual npm upload has no CI provenance.
+
+```sh
+python3 -m twine upload --repository pypi python/*
+npm publish ./npm/biglup-cluster-mass-inversion-0.1.0.tgz --access public --provenance=false
+```
+
+Verify the published files on each registry. Configure trusted publishing for subsequent releases. Never rebuild or overwrite an already published version.

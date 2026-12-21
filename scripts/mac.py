@@ -16,7 +16,9 @@ files = {}
 for pattern in [
         'CMakeLists.txt', 'VERSION', 'README.md', 'README.zh-TW.md', 'MISRA.md', 'LICENSE', 'NOTICE',
         'docs/*.md', 'docs/figures/profile.svg', 'assets/misra_c.png', '.github/workflows/*.yml',
-        'bindings/README.md', 'scripts/tools.Dockerfile', 'scripts/misra/*.py',
+        'bindings/README.md', 'bindings/rust/README.md', 'bindings/julia/README.md',
+        'bindings/rust/examples/*.rs', 'bindings/julia/LICENSE', 'bindings/julia/NOTICE',
+        'scripts/tools.Dockerfile', 'scripts/misra/*.py',
         '.clang-format', 'lib/**/*.h', 'lib/**/*.c', 'lib/**/CMakeLists.txt',
         'lib/tests/fixture.py', 'bindings/python/*.py', 'bindings/python/pyproject.toml',
         'bindings/python/MANIFEST.in', 'bindings/python/README.md', 'bindings/python/src/cmi/*.py',
