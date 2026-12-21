@@ -102,6 +102,7 @@ class Cosmology(unittest.TestCase):
         for omega_m in (-1., 1.01, np.nan):
             self.assertRaises(ValueError, distances, 1., omega_m)
         for bins, weights in (([], []), ([1], []), ([[1]], [1]), ([1], [-1]), ([1], [0]),
+                              ([1, True], [1, 2]), ([1, 2 * u.one], [1, 2]),
                               ([.1, .2], [1, 1]), ([1], [np.inf]), ([np.nan], [1]),
                               ([20001], [1]), ([1], np.ma.array([1], mask=[True])),
                               (np.ma.array([1], mask=[True]), [1])):

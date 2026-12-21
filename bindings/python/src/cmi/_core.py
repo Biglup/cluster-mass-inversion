@@ -6,6 +6,9 @@
 
 # INCLUDES ********************************************************************
 
+from collections import UserString
+from collections.abc import Sequence
+
 import numpy as np
 from scipy.stats import norm, rankdata
 
@@ -66,11 +69,14 @@ def _rank_normalize(split):
 def _split_rhat(scores):
     """Estimate R-hat and retain within-chain and pooled variances for bulk ESS."""
     length = scores.shape[1]
-    within = scores.var(axis=1, ddof=1).mean(axis=0)
+    centered = scores - scores[:, :1, :]
+    within = centered.var(axis=1, ddof=1).mean(axis=0)
     between = scores.mean(axis=1).var(axis=0, ddof=1)
     pooled = within * (length - 1) / length + between
 
-    return np.sqrt(pooled / within), within, pooled
+    ratio = np.where(pooled == 0, 1., np.inf)
+    np.divide(pooled, within, out=ratio, where=within > 0)
+    return np.sqrt(ratio), within, pooled
 
 
 def _autocovariance(scores):
@@ -97,15 +103,17 @@ def _bulk_ess(scores, within, pooled):
 
 
 def _biweight(draws):
-    """Estimate marginal locations using unit scale for zero median absolute deviation."""
+    """Use the median when the median absolute deviation vanishes."""
     median = np.median(draws, axis=0)
     deviation = abs(draws - median)
     mad = np.median(deviation, axis=0)
 
-    distance = deviation / (_BIWEIGHT_TUNING * np.where(mad > 0, mad, 1))
+    distance = np.ones_like(deviation)
+    np.divide(deviation, _BIWEIGHT_TUNING * mad, out=distance, where=mad > 0)
     weights = np.maximum(0, 1 - distance * distance)**2
 
-    return median + np.sum(weights * (draws - median), axis=0) / np.sum(weights, axis=0)
+    offset = np.sum(weights * (draws - median), axis=0)
+    return median + offset / np.where(mad > 0, weights.sum(axis=0), 1.)
 
 
 def _column_diagnostics(chains, draws):
@@ -118,17 +126,41 @@ def _column_diagnostics(chains, draws):
     return rhat, bulk_ess
 
 
-# PUBLIC FUNCTIONS ************************************************************
-
-
-def require_unmasked(value):
-    """Reject missing measurements before conversion can expose their stored values."""
+def _check_numbers(value):
+    """Check nested values before NumPy can discard masks, units or boolean types."""
     if np.ma.is_masked(value):
         raise ValueError('Masked values are not supported')
 
-    if isinstance(value, (list, tuple)):
+    if (hasattr(value, 'unit') or hasattr(value, 'units')
+            or isinstance(value, (bool, np.bool_, str, bytes, UserString))):
+        raise ValueError('Expected real numbers in the declared units')
+
+    if isinstance(value, Sequence) and not isinstance(value, memoryview):
         for item in value:
-            require_unmasked(item)
+            _check_numbers(item)
+    elif np.asarray(value).dtype.kind not in 'iuf':
+        raise ValueError('Expected real numbers in the declared units')
+
+
+# PUBLIC FUNCTIONS ************************************************************
+
+
+def numbers(value, name):
+    """Return finite aligned, contiguous doubles in the declared units."""
+    _check_numbers(value)
+    data = np.require(np.asarray(value), dtype=float, requirements=['C', 'A'])
+    if not np.isfinite(data).all():
+        raise ValueError('Nonfinite ' + name)
+
+    return data
+
+
+def scalar(value, name):
+    """Require one physical value rather than a vector of length one."""
+    data = numbers(value, name)
+    if data.ndim != 0:
+        raise ValueError('Expected a scalar for ' + name)
+    return float(data)
 
 
 def dimensions(profile):
@@ -138,14 +170,14 @@ def dimensions(profile):
 
 def pack(e, ns, v, cal, obs, sd, fg, sigma):
     """Pack grids, calibration bounds, observations and errors for response preparation."""
-    require_unmasked((e, ns, v, cal, obs, sd, fg, sigma))
-    edges = np.asarray(e, dtype=float)
-    radii = np.asarray(v, dtype=float)
+    _check_numbers((ns, cal, obs, sd))
+    edges = numbers(e, 'edges')
+    radii = numbers(v, 'velocity radii')
 
     if edges.ndim != 1 or radii.ndim != 1:
         raise ValueError('Expected one-dimensional grids')
 
-    header = [len(edges), ns, len(radii), sigma, fg]
+    header = [len(edges), ns, len(radii), scalar(sigma, 'sigma'), scalar(fg, 'fg')]
     data = np.concatenate((header, edges, cal.ravel(), obs, sd, radii))
     profile = np.zeros(lib.CMI_MAX_INPUT)
 
@@ -161,8 +193,10 @@ def pack(e, ns, v, cal, obs, sd, fg, sigma):
 
 def predict(x, z, flags):
     """Evaluate the parameter vector and return the complete native row."""
-    require_unmasked((x, z))
-    parameters = np.require(z, dtype=float, requirements=['C', 'A'])
+    _check_numbers(x)
+    parameters = numbers(z, 'parameters')
+    if parameters.shape != (dimensions(x)[0] + EXTRA_PARAMETERS,):
+        raise ValueError('Check parameter vector shape')
     row = np.empty(_width(x))
 
     _check(lib.cmi_predict(_ptr(x), len(x), _ptr(parameters), parameters.size,
@@ -173,7 +207,7 @@ def predict(x, z, flags):
 
 def run(x, flags, thin):
     """Sample one independent stream per seed, in seed order."""
-    require_unmasked(x)
+    _check_numbers(x)
     chains = np.empty((len(SEEDS), lib.CMI_KEEP, _width(x)))
 
     for stream, seed in enumerate(SEEDS):
@@ -188,7 +222,7 @@ def run(x, flags, thin):
 
 def diagnostics(values):
     """Return the larger rank or folded split R-hat and the rank-based bulk ESS."""
-    require_unmasked(values)
+    _check_numbers(values)
     split = values.reshape(len(SEEDS) * _SPLITS_PER_CHAIN, lib.CMI_KEEP // _SPLITS_PER_CHAIN, -1)
     scores = _rank_normalize(split)
     rhat, within, pooled = _split_rhat(scores)
@@ -201,10 +235,11 @@ def diagnostics(values):
 
 def summary(y, k=_DEFAULT_BINS):
     """Summarize all output columns and restrict sample covariance to native parameters."""
-    require_unmasked(y)
+    _check_numbers(y)
     draws = y.reshape(-1, y.shape[-1])
     rhat, bulk_ess = _column_diagnostics(y, draws)
-    covariance = np.cov(draws[:, :k + EXTRA_PARAMETERS], rowvar=False)
+    parameters = draws[:, :k + EXTRA_PARAMETERS]
+    covariance = np.cov(parameters - parameters[0], rowvar=False)
 
     return dict(quantiles=np.quantile(draws, _QUANTILES, axis=0).T.tolist(),
                 biweight=_biweight(draws).tolist(), rhat=rhat.tolist(),

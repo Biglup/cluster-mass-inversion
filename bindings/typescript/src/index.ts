@@ -6,6 +6,7 @@
 
 /* INCLUDES ******************************************************************/
 
+import { DRAWS_PER_CHAIN, SEEDS, TOTAL_DRAWS, sampleCovariance, summarize } from './diagnostics.js';
 import { wasm } from './wasm.js';
 
 /* CONSTANTS *****************************************************************/
@@ -13,6 +14,8 @@ import { wasm } from './wasm.js';
 const VELOCITIES = 1;
 const FREE_CALIBRATION = 2;
 const EXACT_ANNULI = 4;
+const FIXED_DEPLETION = 8;
+const PHYSICAL_ONLY = 16;
 const MAX_BINS = 64;
 const MAX_PROJECTION_BINS = 8192;
 const NFW_DIAGNOSTICS = 8;
@@ -21,14 +24,7 @@ const CALIBRATION_PARAMETERS = 4;
 const DYNAMICAL_PARAMETERS = 3;
 const MAX_PARAMETERS = MAX_BINS + CALIBRATION_PARAMETERS + DYNAMICAL_PARAMETERS;
 const PROJECTION_SCATTER = 0.2;
-const SEEDS = [19321, 53239, 81929, 114283];
 const THINNING = 24;
-const DRAWS_PER_CHAIN = 1000;
-const TOTAL_DRAWS = SEEDS.length * DRAWS_PER_CHAIN;
-const SPLITS_PER_CHAIN = 2;
-const SPLIT_LENGTH = DRAWS_PER_CHAIN / SPLITS_PER_CHAIN;
-const SPLIT_COUNT = SEEDS.length * SPLITS_PER_CHAIN;
-const BIWEIGHT_TUNING = 6;
 const PROFILE_FIELDS = [
   'aperture',
   'shear',
@@ -67,6 +63,14 @@ export interface Profile {
 /** Select exact lensing areas in place of the default discrete estimator. */
 export interface AnnularOptions {
   exactAnnuli?: boolean;
+}
+
+/** Optional restrictions on the dynamical fit. The lensing branch is unchanged. */
+export interface FitOptions extends AnnularOptions {
+  /** Keep dynamical positivity checks while omitting velocity residuals. */
+  physicalOnly?: boolean;
+  /** Hold the depletion factor at seven. */
+  fixedDepletion?: boolean;
 }
 
 /** Buffers and calls exported by one instance of the WebAssembly bridge. */
@@ -189,6 +193,7 @@ function checkFields(profile: Profile): void {
     PROFILE_FIELDS.some((key) => !Object.prototype.hasOwnProperty.call(profile, key)) ||
     Object.keys(profile).some((key) => !PROFILE_FIELDS.includes(key) && key !== 'fixed') ||
     !['synthetic', 'observed'].includes(profile.kind) ||
+    typeof profile.source !== 'string' ||
     !profile.source.trim() ||
     (profile.fixed !== undefined && typeof profile.fixed !== 'boolean')
   ) {
@@ -198,6 +203,9 @@ function checkFields(profile: Profile): void {
 
 /** Match the two weak channels to the annuli outside the aperture measurements. */
 function checkDimensions(profile: Profile): void {
+  const channels = [profile.calibration, profile.aperture, profile.shear, profile.counts, profile.amplitude];
+  if (!channels.every(Array.isArray)) throw new TypeError('Expected arrays of pairs');
+
   const bins = profile.edges.length;
   const velocities = profile.velocity_radii.length;
   const weakAnnuli = bins - profile.aperture.length - 1;
@@ -230,30 +238,44 @@ function encode(profile: Profile): number[] {
     profile.velocity_radii.length,
     profile.sigma,
     profile.fg,
-    ...profile.edges,
+    ...vector(profile.edges, MAX_BINS),
     ...profile.calibration.flat(),
     ...rows.map(([value]) => value),
     ...rows.map(([, error]) => error),
-    ...profile.velocity_radii,
+    ...vector(profile.velocity_radii, MAX_VELOCITIES),
   ];
 
   if (!data.every(Number.isFinite)) throw new RangeError('Invalid profile numbers');
   return data;
 }
 
-/** Combine calibration and annular options before selecting likelihood channels. */
-function modelFlags(profile: Profile, options: AnnularOptions): number {
+/** Enable a model flag only for an explicit boolean true. */
+function optionFlag(value: boolean | undefined, flag: number): number {
+  if (value !== undefined && typeof value !== 'boolean') {
+    throw new TypeError('Expected boolean model options');
+  }
+  return value ? flag : 0;
+}
+
+/** Apply the annular convention to both branches and the dynamical controls only to joint fits. */
+function modelFlags(profile: Profile, options: FitOptions, sampling = false): { lens: number; joint: number } {
+  const keys = sampling ? ['exactAnnuli', 'physicalOnly', 'fixedDepletion'] : ['exactAnnuli'];
   if (
     !options ||
     typeof options !== 'object' ||
     Array.isArray(options) ||
-    Object.keys(options).some((key) => key !== 'exactAnnuli') ||
-    (options.exactAnnuli !== undefined && typeof options.exactAnnuli !== 'boolean')
+    Object.getOwnPropertyNames(options).some((key) => !keys.includes(key))
   ) {
-    throw new TypeError('Expected a boolean exactAnnuli option');
+    throw new TypeError('Expected boolean model options');
   }
 
-  return (profile.fixed ? 0 : FREE_CALIBRATION) | (options.exactAnnuli ? EXACT_ANNULI : 0);
+  const lens = (profile.fixed ? 0 : FREE_CALIBRATION) | optionFlag(options.exactAnnuli, EXACT_ANNULI);
+  let joint = lens | VELOCITIES;
+  if (sampling) {
+    joint |= optionFlag(options.physicalOnly, PHYSICAL_ONLY);
+    joint |= optionFlag(options.fixedDepletion, FIXED_DEPLETION);
+  }
+  return { lens, joint };
 }
 
 /** Instantiate the C library with independent input and output buffers. */
@@ -294,77 +316,6 @@ async function prepare(profile: Profile): Promise<Prepared> {
   return { lib, width, bins, velocities, parameters };
 }
 
-/** Interpolate between adjacent order statistics for an interior probability. */
-function quantile(sorted: Float64Array, probability: number): number {
-  const position = probability * (sorted.length - 1);
-  const lower = Math.floor(position);
-
-  return sorted[lower] + (position - lower) * (sorted[lower + 1] - sorted[lower]);
-}
-
-/** Estimate biweight location with unit scale for zero median absolute deviation. */
-function biweight(series: Float64Array, median: number): number {
-  const deviation = series.map((value) => Math.abs(value - median)).sort();
-  const scale = BIWEIGHT_TUNING * (quantile(deviation, 0.5) || 1);
-  let totalWeight = 0;
-  let offset = 0;
-
-  for (const value of series) {
-    const distance = (value - median) / scale;
-    const weight = Math.max(0, 1 - distance * distance) ** 2;
-
-    totalWeight += weight;
-    offset += weight * (value - median);
-  }
-
-  return median + offset / totalWeight;
-}
-
-/** Compute sample spread and the split statistic directly on unranked draws. */
-function dispersion(series: Float64Array) {
-  const means = new Float64Array(SPLIT_COUNT);
-  let average = 0;
-
-  for (let index = 0; index < series.length; index++) {
-    average += series[index] / series.length;
-    means[Math.floor(index / SPLIT_LENGTH)] += series[index] / SPLIT_LENGTH;
-  }
-
-  let total = 0;
-  let within = 0;
-  let between = 0;
-
-  for (let index = 0; index < series.length; index++) {
-    total += (series[index] - average) ** 2;
-    within += (series[index] - means[Math.floor(index / SPLIT_LENGTH)]) ** 2;
-  }
-
-  for (const mean of means) between += (mean - average) ** 2;
-
-  const withinVariance = within / (SPLIT_COUNT * (SPLIT_LENGTH - 1));
-  const betweenVariance = between / (SPLIT_COUNT - 1);
-  const split = within > 0
-    ? Math.sqrt((SPLIT_LENGTH - 1) / SPLIT_LENGTH + betweenVariance / withinVariance)
-    : null;
-
-  return { sd: Math.sqrt(total / (series.length - 1)), split };
-}
-
-/** Summarize a column while retaining chain order for the split calculation. */
-function summarize(draws: Float64Array, width: number, column: number): Estimate {
-  const series = Float64Array.from({ length: TOTAL_DRAWS }, (_, row) => draws[width * row + column]);
-  const sorted = series.slice().sort();
-  const { sd, split } = dispersion(series);
-
-  return {
-    center: biweight(series, quantile(sorted, 0.5)),
-    sd,
-    lo: quantile(sorted, 0.16),
-    hi: quantile(sorted, 0.84),
-    split,
-  };
-}
-
 /** Retain each chain before the next native call reuses the output buffer. */
 function sample(input: Prepared, flags: number, tick: (done: number) => void): Float64Array {
   const { lib, width } = input;
@@ -385,7 +336,8 @@ function sample(input: Prepared, flags: number, tick: (done: number) => void): F
 /** Exclude fixed and inactive parameters from the convergence check. */
 function activeParameters(summary: Estimate[], input: Prepared, flags: number): Estimate[] {
   const calibration = input.bins + DYNAMICAL_PARAMETERS;
-  const active = summary.slice(0, flags & VELOCITIES ? calibration : input.bins);
+  const dynamicsEnd = flags & FIXED_DEPLETION ? calibration - 1 : calibration;
+  const active = summary.slice(0, flags & VELOCITIES ? dynamicsEnd : input.bins);
   if (flags & FREE_CALIBRATION) active.push(...summary.slice(calibration, input.parameters));
 
   for (const estimate of active) {
@@ -395,32 +347,6 @@ function activeParameters(summary: Estimate[], input: Prepared, flags: number): 
   }
 
   return active;
-}
-
-/** Pool the retained chains and center each convergence column on its arithmetic mean. */
-function sampleCovariance(draws: Float64Array, width: number, bins: number): number[][] {
-  const means = new Float64Array(bins);
-  const covariance = Array.from({ length: bins }, () => Array<number>(bins).fill(0));
-
-  for (let row = 0; row < draws.length; row += width) {
-    for (let i = 0; i < bins; i++) means[i] += draws[row + i] / TOTAL_DRAWS;
-  }
-
-  for (let row = 0; row < draws.length; row += width) {
-    for (let i = 0; i < bins; i++) {
-      const delta = draws[row + i] - means[i];
-      for (let j = 0; j <= i; j++) covariance[i][j] += delta * (draws[row + j] - means[j]);
-    }
-  }
-
-  for (let i = 0; i < bins; i++) {
-    for (let j = 0; j <= i; j++) {
-      covariance[i][j] /= TOTAL_DRAWS - 1;
-      covariance[j][i] = covariance[i][j];
-    }
-  }
-
-  return covariance;
 }
 
 /** Select masses and predicted channels for one likelihood. */
@@ -588,14 +514,16 @@ export async function predict(
   velocities = true,
   options: AnnularOptions = {},
 ): Promise<Float64Array> {
-  const flags = modelFlags(profile, options) | (velocities ? VELOCITIES : 0);
+  if (typeof velocities !== 'boolean') throw new TypeError('Specify velocities as a boolean');
+  const { lens, joint } = modelFlags(profile, options);
   const { lib, width, parameters: count } = await prepare(profile);
-  if (parameters.length !== count || !parameters.every(Number.isFinite)) {
+  const values = vector(parameters, count);
+  if (values.length !== count) {
     throw new RangeError('Invalid parameters');
   }
 
-  new Float64Array(lib.memory.buffer, lib.parameter_buffer(), count).set(parameters);
-  check(lib.projected(count, flags));
+  new Float64Array(lib.memory.buffer, lib.parameter_buffer(), count).set(values);
+  check(lib.projected(count, velocities ? joint : lens));
 
   return new Float64Array(lib.memory.buffer, lib.draw_buffer(), width).slice();
 }
@@ -604,12 +532,38 @@ export async function predict(
 export async function fit(
   profile: Profile,
   tick: (done: number) => void = () => {},
-  options: AnnularOptions = {},
+  options: FitOptions = {},
 ): Promise<{ lens: Fit; joint: Fit }> {
-  const flags = modelFlags(profile, options);
+  const { lens, joint } = modelFlags(profile, options, true);
   const input = await prepare(profile);
 
-  return { lens: run(input, flags, tick), joint: run(input, flags | VELOCITIES, tick) };
+  return { lens: run(input, lens, tick), joint: run(input, joint, tick) };
+}
+
+/** Return relative absolute profile error and fractional uncertainty against independent truth (Eq. 40). */
+export function score(result: Fit, truth: number[] | Float64Array): Pair {
+  const reference = vector(truth, MAX_BINS);
+  if (!Array.isArray(result.density) || result.density.length !== reference.length) {
+    throw new RangeError('Expected matching convergence vectors');
+  }
+
+  let total = 0;
+  let error = 0;
+  let width = 0;
+  for (const [index, value] of reference.entries()) {
+    const { center, sd } = result.density[index];
+    if (value < 0 || !Number.isFinite(center) || !Number.isFinite(sd) || sd < 0) {
+      throw new RangeError('Invalid convergence or uncertainty');
+    }
+    total += value;
+    error += Math.abs(center - value);
+    width += sd;
+  }
+
+  if (total <= 0 || ![total, error / total, width / total].every(Number.isFinite)) {
+    throw new RangeError('Invalid truth total or profile score');
+  }
+  return [error / total, width / total];
 }
 
 /** Evaluate a spherical halo at a physical radius in Mpc/h with mass in 1e14 solar masses/h. */

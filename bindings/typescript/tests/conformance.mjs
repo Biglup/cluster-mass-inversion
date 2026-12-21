@@ -6,8 +6,10 @@
 
 import fs from 'fs';
 import assert from 'assert';
+import { createRequire } from 'module';
+import { pathToFileURL } from 'url';
 import {
-  calibrate, composeCovariance, distances, fit, fitNfw, nfwKappa, nfwProfile, predict, velocityError,
+  calibrate, composeCovariance, distances, fit, fitNfw, nfwKappa, nfwProfile, predict, score, velocityError,
 } from '@biglup/cluster-mass-inversion';
 if (!globalThis.atob) globalThis.atob = (s) => Buffer.from(s, 'base64').toString('binary');
 
@@ -56,6 +58,7 @@ function projection() {
 async function predictions(profile, reference) {
   const { parameters, row } = reference;
   const discrete = await predict(profile, parameters);
+  assert.deepStrictEqual(await predict(profile, parameters, true, { exactAnnuli: undefined }), discrete);
   assert.strictEqual(discrete.length, row.length);
   row.forEach((value, index) => assert(Math.abs(discrete[index] - value) <= 1e-9 * (1 + Math.abs(value))));
   const exact = await predict(profile, parameters, true, { exactAnnuli: true });
@@ -81,7 +84,16 @@ async function predictions(profile, reference) {
     inner = outer;
   }
   await assert.rejects(() => predict(profile, parameters, true, { exactAnnuli: 'false' }));
+  const hidden = Object.defineProperty({}, 'exactAnnuli', { value: 1 });
+  await assert.rejects(() => predict(profile, parameters, true, hidden), TypeError);
+  await assert.rejects(() => predict(profile, parameters, true, Object.create({ exactAnnuli: 1 })), TypeError);
   await assert.rejects(() => predict(profile, parameters.slice(1)));
+  await assert.rejects(() => predict(profile, parameters, 'false'));
+  await assert.rejects(() => predict(profile, parameters, 1));
+  await assert.rejects(() => predict(profile, parameters, true, { physicalOnly: true }));
+  await assert.rejects(() => predict(profile, [parameters]));
+  await assert.rejects(() => predict(profile, Array(parameters.length)));
+  await assert.rejects(() => predict(profile, [true, ...parameters.slice(1)]));
 }
 
 /** Exercise the largest parameter vector through the packaged WebAssembly bridge. */
@@ -106,9 +118,86 @@ function scores(label, result, truth, error, width) {
     (sum, bin, index) => sum + Math.abs(bin.center - truth[index]), 0,
   ) / total;
   const uncertainty = result.density.reduce((sum, bin) => sum + bin.sd, 0) / total;
+  assert.deepStrictEqual(score(result, truth), [delta, uncertainty]);
   assert(Math.abs(delta - error) < 0.015);
   assert(Math.abs(uncertainty - width) < 0.015);
   console.log(label, 'Eq. 40', delta, uncertainty);
+}
+
+/** Reject inconsistent convergence estimates and standard errors. */
+function invalidScores() {
+  const bin = { center: 1, sd: 0.1 };
+  const result = { density: [bin, bin] };
+  assert.deepStrictEqual(score(result, [1, 1]), [0, 0.1]);
+  for (const truth of [[1], [0, 0], [-1, 1], [NaN, 1], [true, 1], [[1, 1]]]) {
+    assert.throws(() => score(result, truth));
+  }
+  for (const invalid of [{ sd: -1 }, { sd: NaN }, { sd: false }, { center: Infinity }]) {
+    assert.throws(() => score({ density: [bin, { ...bin, ...invalid }] }, [1, 1]));
+  }
+}
+
+/** Check degenerate and nearly constant columns in the installed estimator. */
+async function diagnostics() {
+  const entry = createRequire(import.meta.url).resolve('@biglup/cluster-mass-inversion');
+  const { summarize, sampleCovariance } = await import(new URL('diagnostics.js', pathToFileURL(entry)));
+  for (const value of [3, 0.1]) {
+    const series = new Float64Array(4000).fill(value);
+    const estimate = summarize(series, 1, 0);
+    assert.strictEqual(estimate.split, null);
+    assert.strictEqual(estimate.sd, 0);
+    assert.strictEqual(sampleCovariance(series, 1, 1)[0][0], 0);
+    series[0] += 1;
+    assert.strictEqual(summarize(series, 1, 0).split, null);
+  }
+  for (const scale of [1, 10]) {
+    const values = Float64Array.from({ length: 4000 }, (_, i) => scale * (i % 5 ? 1 : 3));
+    assert.strictEqual(summarize(values, 1, 0).center, scale);
+  }
+  const shifted = Float64Array.from({ length: 4000 }, (_, i) => 1e12 + i % 2);
+  const variance = 1000 / 3999;
+  assert.strictEqual(sampleCovariance(shifted, 1, 1)[0][0], variance);
+  assert.strictEqual(summarize(shifted, 1, 0).sd, Math.sqrt(variance));
+}
+
+/** A very precise aperture can freeze an active density at three. */
+async function frozen() {
+  const profile = {
+    kind: 'synthetic', source: 'concentrated likelihood', sigma: 34.2, fg: 1,
+    edges: [0.01, 0.3, 0.7], velocity_radii: [2.5],
+    calibration: [[0.75, 0.85], [0.68, 0.78], [19, 21], [0.2, 0.4]],
+    aperture: [[Math.PI * 34.2 * (0.01 * 0.01 * 3), 1e-17]],
+    shear: [[0.1, 0.05]], counts: [[20, 1]], amplitude: [[900, 100]],
+  };
+  await assert.rejects(() => fit(profile), /constant sampled parameter/);
+}
+
+/** Check that only the dynamical branch uses the selected controls. */
+async function controls(profile, truth, discrete) {
+  const invalid = [
+    { fixedDepletion: 1 }, { physicalOnly: 'false' }, { unknown: true }, { unknown: undefined },
+    Object.create({ physicalOnly: 'false' }), Object.defineProperty({}, 'fixedDepletion', { value: 1 }),
+  ];
+  for (const options of invalid) {
+    await assert.rejects(() => fit(profile, undefined, options), TypeError);
+  }
+  const control = await fit(profile, undefined, { physicalOnly: true });
+  assert.deepStrictEqual(control.lens, discrete.lens);
+  assert.strictEqual(control.joint.parameters, discrete.joint.parameters);
+  assert.strictEqual(control.joint.sphere.length, profile.velocity_radii.length);
+  assert.notDeepStrictEqual(control.joint.density, discrete.joint.density);
+  scores('dynamical support', control.joint, truth, 0.343356, 0.291169);
+  const changed = { ...profile, amplitude: profile.amplitude.map(() => [100, 1]) };
+  const repeated = await fit(changed, undefined, {
+    physicalOnly: true, fixedDepletion: undefined, exactAnnuli: undefined,
+  });
+  assert.deepStrictEqual(repeated.joint, control.joint);
+
+  const fixed = await fit(profile, undefined, { fixedDepletion: true });
+  assert.deepStrictEqual(fixed.lens, discrete.lens);
+  assert.strictEqual(fixed.joint.parameters, discrete.joint.parameters - 1);
+  assert.deepStrictEqual(fixed.joint.F, { center: 7, sd: 0, lo: 7, hi: 7, split: null });
+  assert(Number.isFinite(fixed.joint.maxSplit));
 }
 
 /** Check the callback sequence and both fit branches with the opt-in convention. */
@@ -253,6 +342,9 @@ async function main() {
   await composition();
   await haloCapacity();
   projection();
+  invalidScores();
+  await diagnostics();
+  await frozen();
   const reference = read('manifest.json');
   const weak = read('weak.json');
   const truth = read('truth.json');
@@ -269,6 +361,7 @@ async function main() {
       scores('joint', result.joint, truth, reference.eq40.joint, 0.2855113546);
       await invertedHalo(weak, result);
       await annuli(weak, truth, result);
+      await controls(weak, truth, result);
     }
   }
 }

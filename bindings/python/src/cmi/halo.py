@@ -14,31 +14,9 @@ from ._native import ffi, lib
 # INTERNAL FUNCTIONS **********************************************************
 
 
-def _array(value, name):
-    """Return aligned, contiguous doubles in the declared profile units."""
-    core.require_unmasked(value)
-    data = np.asarray(value)
-    if hasattr(value, 'unit') or data.dtype.kind not in 'iuf':
-        raise ValueError('Expected real numbers in profile units for ' + name)
-
-    data = np.require(data, dtype=float, requirements=['C', 'A'])
-    if not np.isfinite(data).all():
-        raise ValueError('Nonfinite ' + name)
-
-    return data
-
-
-def _scalar(value, name):
-    """Require one physical value rather than a vector of length one."""
-    data = _array(value, name)
-    if data.ndim != 0:
-        raise ValueError('Expected a scalar for ' + name)
-    return float(data)
-
-
 def _edges(edges):
     """Require a nonempty vector of outer radii with a representable bin count."""
-    radii = _array(edges, 'edges')
+    radii = core.numbers(edges, 'edges')
     if radii.ndim != 1 or not 0 < radii.size <= np.iinfo(np.int32).max:
         raise ValueError('Expected a nonempty vector of radial edges')
     return radii
@@ -46,7 +24,7 @@ def _edges(edges):
 
 def _covariance(value, size, name):
     """Check both matrix dimensions before borrowing the row-major buffer."""
-    matrix = _array(value, name)
+    matrix = core.numbers(value, name)
     if matrix.shape != (size, size):
         raise ValueError('Check shape of ' + name)
     return matrix
@@ -57,7 +35,7 @@ def _measurements(result, lss, intrinsic):
     if not isinstance(result, dict) or not {'kappa', 'names', 'covariance'} <= result.keys():
         raise ValueError('Expected a fit result with named covariance')
 
-    kappa = _array(result['kappa'], 'kappa')
+    kappa = core.numbers(result['kappa'], 'kappa')
     if (kappa.ndim != 1 or not 0 < kappa.size <= lib.CMI_NFW_MAX_BINS
             or np.any((kappa < 0) | (kappa > 5))):
         raise ValueError('Invalid reconstructed convergence')
@@ -106,9 +84,9 @@ def nfw_profile(radius, mass_200c, concentration_200c, *, rho_critical):
     1e14 h^2 Msun/Mpc^3. Supply a single positive radius.
     """
     result = ffi.new('cmi_nfw_profile_t *')
-    status = lib.cmi_nfw_profile(_scalar(radius, 'radius'), _scalar(mass_200c, 'mass_200c'),
-                                 _scalar(concentration_200c, 'concentration_200c'),
-                                 _scalar(rho_critical, 'rho_critical'), result)
+    status = lib.cmi_nfw_profile(core.scalar(radius, 'radius'), core.scalar(mass_200c, 'mass_200c'),
+                                 core.scalar(concentration_200c, 'concentration_200c'),
+                                 core.scalar(rho_critical, 'rho_critical'), result)
 
     if status != lib.CMI_OK:
         raise ValueError('Check radius, halo parameters and critical density')
@@ -126,10 +104,10 @@ def nfw_kappa(edges, mass_200c, concentration_200c, *, rho_critical, sigma_criti
     radii = _edges(edges)
     model = np.empty(radii.size)
 
-    status = lib.cmi_nfw_kappa(core._ptr(radii), radii.size, _scalar(mass_200c, 'mass_200c'),
-                               _scalar(concentration_200c, 'concentration_200c'),
-                               _scalar(rho_critical, 'rho_critical'),
-                               _scalar(sigma_critical, 'sigma_critical'),
+    status = lib.cmi_nfw_kappa(core._ptr(radii), radii.size, core.scalar(mass_200c, 'mass_200c'),
+                               core.scalar(concentration_200c, 'concentration_200c'),
+                               core.scalar(rho_critical, 'rho_critical'),
+                               core.scalar(sigma_critical, 'sigma_critical'),
                                core._ptr(model), model.size)
 
     if status != lib.CMI_OK:
@@ -152,8 +130,8 @@ def fit_nfw(result, edges, *, rho_critical, sigma_critical, lss, intrinsic):
 
     fit = ffi.new('cmi_nfw_fit_t *')
     status = lib.cmi_fit_nfw(core._ptr(radii), core._ptr(observed), size,
-                             _scalar(rho_critical, 'rho_critical'),
-                             _scalar(sigma_critical, 'sigma_critical'), core._ptr(covariance), fit)
+                             core.scalar(rho_critical, 'rho_critical'),
+                             core.scalar(sigma_critical, 'sigma_critical'), core._ptr(covariance), fit)
 
     if status == lib.CMI_NUMERIC:
         raise ArithmeticError('NFW fit failed to converge to a finite solution')

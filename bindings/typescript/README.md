@@ -35,6 +35,7 @@ Use the calibrated JSON object in `testdata/weak.json` to start. Supply finite, 
 | --- | --- |
 | `predict(profile, parameters, velocities = true, options = {})` | A copied Float64Array containing parameters, masses and predictions. Velocities default to enabled. |
 | `fit(profile, tick?, options?)` | Both estimates, with per-bin centers, standard deviations, intervals and basic split R-hat. |
+| `score(result, truth)` | A pair containing relative absolute profile error and fractional uncertainty. |
 | `velocityError(amplitude, error, includesProjection)` | A final standard error in km/s. |
 | `distances(z, omegaM?)` | Comoving and angular diameter distances in Mpc/h and critical volume density. |
 | `calibrate(lens, redshifts, weights, omegaM?, reference?)` | Source efficiency moments and critical surface density. |
@@ -57,6 +58,16 @@ console.log(velocityError(600, 50, false), velocityError(600, 130, true));
 ```
 
 The optional second argument of `fit` reports completed chains from 1 to 4 for lensing, then 5 to 8 for the joint fit. Use `fit(profile, undefined, options)` to skip the callback. Each `split` compares eight half-chains of 500 untransformed draws. `maxSplit` uses only active parameters. Python additionally computes rank-normalized and folded R-hat and bulk effective sample sizes.
+
+A constant half-chain in any sampled parameter causes the fit to reject. If the median absolute deviation vanishes, the reported location is the median. Use booleans for all switches, including the third argument of `predict`.
+
+## Compare fits on the same dynamical support
+
+The `lens` branch skips dynamical checks. The default `joint` branch requires positive enclosed mass and potential depth at each velocity radius and includes velocity residuals. To isolate the contribution of those residuals, compare the default joint fit with the `joint` result of `fit(profile, undefined, { physicalOnly: true })`. This control samples the same parameters and retains the positivity checks while omitting velocity residuals. It uses flags 17 for the fixed-calibration weak profile. Positivity at the measured radii does not guarantee increasing enclosed mass.
+
+Set `fixedDepletion: true` in the fit options to hold depletion at seven. The `joint.F` estimate has zero spread and a null split statistic, and is excluded from `parameters` and `maxSplit`. Both options affect only the joint branch. Prediction uses the supplied parameter vector.
+
+Use `score(joint, truth)` or `score(lens, truth)` with a finite nonnegative truth vector in disk and annulus order. Its sum must be positive. The two ratios divide the summed absolute error and summed nonnegative marginal standard deviations by that sum.
 
 ## Prepare errors and geometry
 

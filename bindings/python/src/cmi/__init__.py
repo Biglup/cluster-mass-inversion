@@ -95,28 +95,28 @@ def _fits(path):
         return profile
 
 
-def _observations(profile, apertures):
+def _observations(profile, bins, velocities):
     """Separate measurements and errors in aperture, shear, count and velocity order."""
-    weak_annuli = len(profile['edges']) - apertures - 1
-    sizes = (apertures, weak_annuli, weak_annuli, len(profile['velocity_radii']))
-    rows = []
+    rows = [core.numbers(profile[channel], channel) for channel in CHANNELS]
+    if rows[0].shape == (0,):
+        rows[0] = rows[0].reshape(0, 2)
+    if rows[0].ndim != 2:
+        raise ValueError('Check aperture shape')
 
-    for channel, size in zip(CHANNELS, sizes):
-        if channel == 'aperture' and size == 0:
-            continue
-        core.require_unmasked(profile[channel])
-        measurements = np.asarray(profile[channel], dtype=float)
+    apertures = len(rows[0])
+    weak_annuli = bins - apertures - 1
+    sizes = (apertures, weak_annuli, weak_annuli, velocities)
+    for channel, measurements, size in zip(CHANNELS, rows, sizes):
         if measurements.shape != (size, 2):
             raise ValueError('Check ' + channel + ' shape')
-        rows.extend(measurements)
 
-    return np.asarray(rows).T
+    observations, errors = np.concatenate(rows).T
+    return apertures, observations, errors
 
 
 def _calibration(intervals):
     """Validate positive efficiencies and count density, allowing a signed slope."""
-    core.require_unmasked(intervals)
-    bounds = np.asarray(intervals, dtype=float)
+    bounds = core.numbers(intervals, 'calibration')
     if bounds.shape != (len(core.CALIBRATION_PARAMETERS), 2):
         raise ValueError('Check calibration bounds')
 
@@ -131,16 +131,22 @@ def _calibration(intervals):
     return bounds
 
 
-def _flags(profile, velocities, exact_annuli):
+def _flags(profile, velocities, exact_annuli, physical_only=False, fixed_depletion=False):
     """Select likelihood channels, annular convention and calibration mode."""
-    if not isinstance(exact_annuli, bool):
-        raise ValueError('Specify exact_annuli as a boolean')
+    if not all(isinstance(flag, bool) for flag in (velocities, exact_annuli, physical_only, fixed_depletion)):
+        raise ValueError('Specify boolean model options')
+    if not velocities and (physical_only or fixed_depletion):
+        raise ValueError('Dynamical options require velocities')
 
     flags = lib.CMI_VELOCITIES if velocities else 0
     if not profile.get('fixed', False):
         flags |= lib.CMI_FREE_CALIBRATION
     if exact_annuli:
         flags |= lib.CMI_EXACT_ANNULI
+    if physical_only:
+        flags |= lib.CMI_PHYSICAL_ONLY
+    if fixed_depletion:
+        flags |= lib.CMI_FIXED_DEPLETION
 
     return flags
 
@@ -151,8 +157,11 @@ def _active_parameters(bins, flags):
     names = ['kappa_' + str(index) for index in indices]
 
     if flags & lib.CMI_VELOCITIES:
-        indices.extend(range(bins, bins + len(core.DYNAMICAL_PARAMETERS)))
-        names.extend(core.DYNAMICAL_PARAMETERS)
+        dynamics = core.DYNAMICAL_PARAMETERS
+        if flags & lib.CMI_FIXED_DEPLETION:
+            dynamics = dynamics[:-1]
+        indices.extend(range(bins, bins + len(dynamics)))
+        names.extend(dynamics)
     if flags & lib.CMI_FREE_CALIBRATION:
         indices.extend(range(bins + len(core.DYNAMICAL_PARAMETERS), bins + core.EXTRA_PARAMETERS))
         names.extend(core.CALIBRATION_PARAMETERS)
@@ -164,8 +173,10 @@ def _fit_result(chains, bins, velocities, flags, keep_draws):
     """Extract free parameters, marginal convergence errors and enclosed mass profiles."""
     indices, names = _active_parameters(bins, flags)
     draws = chains[:, :, indices]
-    if np.any(np.ptp(draws, axis=(0, 1)) == 0):
-        raise ArithmeticError('At least one active parameter did not vary')
+    halves = draws.reshape(-1, lib.CMI_KEEP // 2, len(indices))
+    frozen = np.any(np.ptp(halves, axis=1) == 0, axis=0)
+    if frozen.any():
+        raise ArithmeticError('Constant split chain for ' + names[np.argmax(frozen)])
 
     stats = core.summary(chains, bins)
     covariance = np.array(stats['covariance'])[np.ix_(indices, indices)]
@@ -204,29 +215,30 @@ def prepare(d):
     profile = d
     if set(profile) - {'fixed'} != _PROFILE_FIELDS or not isinstance(profile.get('fixed', False), bool):
         raise ValueError('Unexpected profile keys or calibration mode')
-    if profile['kind'] not in ('synthetic', 'observed') or not profile['source'].strip():
+    if (profile['kind'] not in ('synthetic', 'observed') or not isinstance(profile['source'], str)
+            or not profile['source'].strip()):
         raise ValueError('Declare the data source')
 
-    apertures = len(profile['aperture'])
-    observations, errors = _observations(profile, apertures)
+    edges = core.numbers(profile['edges'], 'edges')
+    radii = core.numbers(profile['velocity_radii'], 'velocity radii')
+    if edges.ndim != 1 or radii.ndim != 1:
+        raise ValueError('Expected one-dimensional grids')
+
+    apertures, observations, errors = _observations(profile, len(edges), len(radii))
     calibration = _calibration(profile['calibration'])
 
-    return core.pack(profile['edges'], apertures, profile['velocity_radii'], calibration,
+    return core.pack(edges, apertures, radii, calibration,
                      observations, errors, profile['fg'], profile['sigma'])
 
 
 def velocity_error(amplitude, error, *, includes_projection):
     """Return one velocity standard error in km/s, adding 20% of the amplitude if absent."""
-    core.require_unmasked((amplitude, error))
     if not isinstance(includes_projection, bool):
         raise ValueError('Specify includes_projection as a boolean')
 
-    for value in (amplitude, error):
-        if hasattr(value, 'unit') or np.ndim(value) or np.asarray(value).dtype.kind not in 'iuf':
-            raise ValueError('Expected scalar velocities in km/s')
-
-    amplitude, error = float(amplitude), float(error)
-    if not isfinite(amplitude) or amplitude < 0 or not isfinite(error) or error <= 0:
+    amplitude = core.scalar(amplitude, 'amplitude')
+    error = core.scalar(error, 'standard error')
+    if amplitude < 0 or error <= 0:
         raise ValueError('Check velocity amplitude and standard error')
 
     total = error if includes_projection else hypot(error, _PROJECTION_SCATTER * amplitude)
@@ -236,14 +248,21 @@ def velocity_error(amplitude, error, *, includes_projection):
     return total
 
 
-def fit(profile, *, velocities=True, keep_draws=False, exact_annuli=False):
-    """Fit a profile with final errors and optional exact annular lensing integrals."""
+def fit(profile, *, velocities=True, keep_draws=False, exact_annuli=False,
+        physical_only=False, fixed_depletion=False):
+    """Fit a profile with final errors and optional exact annular lensing integrals.
+
+    With dynamics enabled, physical_only retains positivity checks but omits
+    velocity residuals. fixed_depletion holds the depletion factor at seven.
+    """
+    if not isinstance(keep_draws, bool):
+        raise ValueError('Specify keep_draws as a boolean')
     if not isinstance(profile, dict):
         profile = load(profile)
 
     packed = prepare(profile)
     bins, _, velocity_count = core.dimensions(packed)
-    flags = _flags(profile, velocities, exact_annuli)
+    flags = _flags(profile, velocities, exact_annuli, physical_only, fixed_depletion)
     chains = core.run(packed, flags, _THINNING)
 
     return _fit_result(chains, bins, velocity_count, flags, keep_draws)
@@ -251,15 +270,25 @@ def fit(profile, *, velocities=True, keep_draws=False, exact_annuli=False):
 
 def score(fit_result, truth):
     """Equation 40. Requires an independent convergence vector in identical bins."""
-    core.require_unmasked((truth, fit_result['kappa'], fit_result['sigma']))
-    reference = np.asarray(truth, dtype=float)
-    estimate = fit_result['kappa']
-    if (reference.shape != estimate.shape or not np.isfinite(reference).all()
-            or np.any(reference < 0) or not reference.sum() > 0):
-        raise ValueError('Invalid truth profile')
+    if not isinstance(fit_result, dict) or not {'kappa', 'sigma'} <= fit_result.keys():
+        raise ValueError('Expected convergence and standard deviations')
+
+    reference = core.numbers(truth, 'truth')
+    estimate = core.numbers(fit_result['kappa'], 'kappa')
+    sigma = core.numbers(fit_result['sigma'], 'sigma')
+    if (reference.ndim != 1 or estimate.shape != reference.shape or sigma.shape != reference.shape
+            or np.any(reference < 0) or np.any(sigma < 0)):
+        raise ValueError('Invalid convergence or uncertainty vectors')
 
     total = reference.sum()
-    return float(np.abs(estimate - reference).sum() / total), float(fit_result['sigma'].sum() / total)
+    if not isfinite(total) or total <= 0:
+        raise ValueError('Invalid truth profile')
+
+    error = float(np.abs(estimate - reference).sum() / total)
+    width = float(sigma.sum() / total)
+    if not isfinite(error) or not isfinite(width):
+        raise ValueError('Nonfinite profile score')
+    return error, width
 
 
 def predict(profile, parameters, *, velocities=True, exact_annuli=False):

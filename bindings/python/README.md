@@ -26,7 +26,7 @@ joint = fit(profile, keep_draws=True)
 print(joint["kappa"])
 print(lens["sigma"] / joint["sigma"])
 print(joint["rhat"], joint["bulk_ess"])
-print(joint["draws"].shape)  # (4, 1000, 14) for this synthetic case
+print(joint["draws"].shape)
 ```
 
 Each ratio compares posterior standard deviations in the same bin. Inspect rank-normalized split R-hat, effective sample sizes and sensitivity to calibration before interpreting any fitted mass. A narrower interval can still miss the true value.
@@ -36,11 +36,21 @@ Each ratio compares posterior standard deviations in the same bin. Inspect rank-
 | `load(path)` | Read a JSON profile or a LENSPROF 1 FITS table. |
 | `prepare(profile)` | Validate dimensions and precompute the response matrices. |
 | `predict(profile, parameters, *, velocities=True, exact_annuli=False)` | Evaluate one point. See the runnable [two-bin example](examples/predict.py). |
-| `fit(profile, *, velocities=True, keep_draws=False, exact_annuli=False)` | Estimate parameters, covariance, projected masses and optional dynamical masses. |
+| `fit(profile, *, velocities=True, keep_draws=False, exact_annuli=False, physical_only=False, fixed_depletion=False)` | Estimate parameters, covariance, projected masses and optional dynamical masses. |
 | `score(result, truth)` | Evaluate relative absolute profile error and fractional uncertainty against a known truth vector. |
 | `velocity_error(amplitude, error, *, includes_projection)` | Return one final standard error in km/s. |
 
 Only calibrated radial profiles with independent measurement errors are supported. Supply the velocity channel for both runs. The included examples are synthetic. See the [method paper](https://arxiv.org/abs/2505.04694).
+
+Supply finite real numbers in the profile units. Convert quantities explicitly before passing them to the binding. Masked values, unit-bearing inputs and boolean measurements are rejected even inside pairs. Use booleans for all switches. Grids and parameter vectors must be one-dimensional. For K bins, supply K convergence values followed by exterior normalization, slope, depletion and the four calibrations.
+
+## Compare fits on the same dynamical support
+
+The lensing fit skips dynamical checks. The joint fit requires positive enclosed mass and potential depth at the velocity radii and includes velocity residuals. To isolate the contribution of those residuals, compare the joint fit with `fit(profile, physical_only=True)`. This control samples the same parameters and retains the same positivity checks while omitting the velocity residuals. For the fixed-calibration weak profile it uses flags 17. Positivity at the measured radii does not guarantee increasing enclosed mass.
+
+Pass `fixed_depletion=True` to hold depletion at seven in either dynamical fit. The fixed value is excluded from parameter names, draws, covariance and diagnostics. Both options require `velocities=True`. Prediction always uses the supplied parameter vector.
+
+A constant half-chain in any sampled parameter raises `ArithmeticError`. When the median absolute deviation is zero, the reported location is the median. For `score`, supply independent nonnegative truth in the same disk and annulus order as `kappa`, with a positive sum. The two ratios divide the summed absolute error and summed nonnegative marginal standard deviations by that sum.
 
 ## Choose annuli and prepare velocity errors
 
@@ -65,13 +75,13 @@ Use [distances and source weights](https://github.com/Biglup/cluster-mass-invers
 
 ### Evaluate a spherical NFW halo
 
-`nfw_profile` returns the local three-dimensional density and enclosed mass at one physical radius, plus the overdensity and scale radii. `nfw_kappa` projects the same untruncated halo into a central disk and successive rings. Supply strictly increasing outer radii. The example uses a lens at redshift 0.225.
+`nfw_profile` returns the local three-dimensional density and enclosed mass at one physical radius, plus the overdensity and scale radii. `nfw_kappa` projects the same untruncated halo into a central disk and successive rings. Supply strictly increasing outer radii. The example uses the weak synthetic lens redshift of 0.21.
 
 ```python
 from cmi.cosmology import distances
 from cmi.halo import nfw_profile, nfw_kappa
 
-rho_critical = distances(0.225)["rho_critical"]
+rho_critical = distances(0.21)["rho_critical"]
 sphere = nfw_profile(0.5, 16., 3.5, rho_critical=rho_critical)
 print(sphere["density"], sphere["enclosed_mass"], sphere["radius_200c"], sphere["scale_radius"])
 model = nfw_kappa([0.1, 0.2, 0.5], 16., 3.5, rho_critical=rho_critical, sigma_critical=35.)
