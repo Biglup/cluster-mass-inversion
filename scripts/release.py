@@ -55,9 +55,8 @@ def verified_files(directory, version, runner, python):
     extras = set(files) - set(wheels)
     if (runner, python) == ('ubuntu-24.04', '3.12'):
         npm = directory / f'biglup-cluster-mass-inversion-{version}.tgz'
-        sources = {directory / f'{name}-{version}.tar.gz'
-                   for name in ('cluster-mass-inversion', 'cluster_mass_inversion')}
-        if npm not in extras or len(extras) != 2 or not extras.intersection(sources):
+        source = directory / f'cluster_mass_inversion-{version}.tar.gz'
+        if extras != {npm, source}:
             raise SystemExit('Expected the checked Python and npm source archives')
     elif extras:
         raise SystemExit(f'Unexpected files in {directory}')

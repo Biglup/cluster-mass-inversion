@@ -48,7 +48,7 @@ class ReleaseTests(TestCase):
                 write_wheel(directory, minor, platform)
                 if directory == self.linux:
                     (directory / f'biglup-cluster-mass-inversion-{VERSION}.tgz').write_bytes(b'npm')
-                    (directory / f'cluster-mass-inversion-{VERSION}.tar.gz').write_bytes(b'python')
+                    (directory / f'cluster_mass_inversion-{VERSION}.tar.gz').write_bytes(b'python')
                 write_manifest(directory)
 
     def verify(self):
@@ -59,9 +59,20 @@ class ReleaseTests(TestCase):
         """Verify the complete manifest independently with the publishing command."""
         self.verify()
         self.assertEqual(len(list(self.destination.glob('python/*.whl'))), 6)
+        source = self.destination / 'python' / f'cluster_mass_inversion-{VERSION}.tar.gz'
+        self.assertEqual(source.read_bytes(), b'python')
         manifest = (self.destination / 'SHA256SUMS').read_text()
         self.assertEqual(len(manifest.splitlines()), 8)
         subprocess.run(['sha256sum', '--check', 'SHA256SUMS'], cwd=self.destination, check=True)
+
+    def test_hyphenated_sdist(self):
+        """Reject a non-normalized Python archive name even with a valid checksum."""
+        source, = self.linux.glob('*.tar.gz')
+        source.rename(self.linux / f'cluster-mass-inversion-{VERSION}.tar.gz')
+        write_manifest(self.linux)
+        with self.assertRaisesRegex(SystemExit, 'Python and npm source archives'):
+            self.verify()
+        self.assertFalse(self.destination.exists())
 
     def test_missing_runner(self):
         """Reject an omitted build even if the others verify."""

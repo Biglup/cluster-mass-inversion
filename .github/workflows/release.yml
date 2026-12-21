@@ -39,7 +39,8 @@ jobs:
         run: |
           base="$(cat build/checked-packages)"
           mkdir dist
-          cp "$base"/python/*.tar.gz "$base"/npm/*.tgz dist/
+          cp "$base"/python/*.tar.gz "dist/cluster_mass_inversion-$(cat VERSION).tar.gz"
+          cp "$base"/npm/*.tgz dist/
           export PATH="/usr/bin:$PATH"
           PYTHONPATH="$RUNNER_TEMP/repair" "$RUNNER_TEMP/repair/bin/auditwheel" repair "$base"/wheels/*.whl -w dist
           python3 -m pip install --no-index --no-deps --target "$base/repaired" dist/*.whl
