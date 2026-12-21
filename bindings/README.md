@@ -1,13 +1,13 @@
 # Language bindings
 
-[Python](python/README.md) and [TypeScript](typescript/README.md) provide the sampler and posterior summaries. [PyPI](https://pypi.org/project/cluster-mass-inversion/0.1.0/) hosts the Python source distribution and CPython 3.11 to 3.13 wheels for Linux x86_64 and macOS arm64. The [GitHub release](https://github.com/Biglup/cluster-mass-inversion/releases/tag/v0.1.0) includes these files and the TypeScript tarball with embedded WebAssembly. Install the tarball directly while npm registry publication is pending.
+[Python](python/README.md) and [TypeScript](typescript/README.md) provide the sampler and posterior summaries. [PyPI](https://pypi.org/project/cluster-mass-inversion/0.1.0/) hosts the Python source distribution and CPython 3.11 to 3.13 wheels for Linux x86_64 and macOS arm64. The [GitHub release](https://github.com/Biglup/cluster-mass-inversion/releases/tag/v0.1.0) includes these files and the TypeScript tarball with embedded WebAssembly. The same tarball is available from [npm](https://www.npmjs.com/package/@biglup/cluster-mass-inversion).
 
 ```sh
 python3 -m pip install cluster-mass-inversion==0.1.0
-npm install https://github.com/Biglup/cluster-mass-inversion/releases/download/v0.1.0/biglup-cluster-mass-inversion-0.1.0.tgz
+npm install @biglup/cluster-mass-inversion@0.1.0
 ```
 
-[Rust 1.85](rust/README.md) and [Julia 1.10](julia/README.md) provide native interfaces to prepare a profile, predict a single parameter vector, calculate signed spherical masses and evaluate distances. Publication to crates.io and Julia General is pending. Use the extracted Rust crate as a Cargo path dependency. In a Julia project, install the tagged source with a C11 compiler available.
+[Rust 1.85](rust/README.md) and [Julia 1.10](julia/README.md) provide native interfaces to prepare a profile, predict a single parameter vector, calculate signed spherical masses and evaluate distances. In a Cargo project, run `cargo add cluster-mass-inversion@=0.1.0` to install the [published crate](https://crates.io/crates/cluster-mass-inversion/0.1.0). In a Julia project, install the tagged source with a C11 compiler available.
 
 ```julia
 using Pkg

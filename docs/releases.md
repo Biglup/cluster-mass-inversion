@@ -2,14 +2,14 @@
 
 ## Install 0.1.0
 
-The [GitHub release](https://github.com/Biglup/cluster-mass-inversion/releases/tag/v0.1.0) includes all four bindings, a SHA-256 manifest and its signature. [PyPI](https://pypi.org/project/cluster-mass-inversion/0.1.0/) hosts six wheels and the Python source distribution. Install Python from PyPI or use npm to install the TypeScript tarball directly from GitHub.
+The [GitHub release](https://github.com/Biglup/cluster-mass-inversion/releases/tag/v0.1.0) includes all four bindings, a SHA-256 manifest and its signature. [PyPI](https://pypi.org/project/cluster-mass-inversion/0.1.0/) hosts six wheels and the Python source distribution. Install Python from PyPI and TypeScript from [npm](https://www.npmjs.com/package/@biglup/cluster-mass-inversion).
 
 ```sh
 python3 -m pip install cluster-mass-inversion==0.1.0
-npm install https://github.com/Biglup/cluster-mass-inversion/releases/download/v0.1.0/biglup-cluster-mass-inversion-0.1.0.tgz
+npm install @biglup/cluster-mass-inversion@0.1.0
 ```
 
-Publication to npm, crates.io and Julia General is pending. Manual publication to npm or crates.io requires a maintainer login. See the [binding instructions](../bindings/README.md) for the Rust crate and the Julia installation from tag `v0.1.0`.
+Rust is available on [crates.io](https://crates.io/crates/cluster-mass-inversion/0.1.0). The [binding instructions](../bindings/README.md) include a Julia installation from `v0.1.0` that works independently of [General registration](https://github.com/JuliaRegistries/General/pull/181570).
 
 The Python source archive is named `cluster-mass-inversion-0.1.0.tar.gz` on GitHub and `cluster_mass_inversion-0.1.0.tar.gz` on PyPI. Both files have the same SHA-256 digest.
 

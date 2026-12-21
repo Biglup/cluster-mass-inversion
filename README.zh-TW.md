@@ -37,13 +37,13 @@ python3 examples/compare.py
 
 ## 語言繫結與安裝
 
-[GitHub 上的 0.1.0 研究版](https://github.com/Biglup/cluster-mass-inversion/releases/tag/v0.1.0)提供四種語言的套件。Python 套件已發布至 PyPI。TypeScript 套件尚未發布至 npm 套件庫，可用 npm 直接安裝 GitHub 上的壓縮檔。
+[GitHub 上的 0.1.0 研究版](https://github.com/Biglup/cluster-mass-inversion/releases/tag/v0.1.0)提供四種語言的套件。Python 套件已發布至 PyPI。TypeScript 套件可從 [npm](https://www.npmjs.com/package/@biglup/cluster-mass-inversion) 安裝。
 
 ```sh
 python3 -m pip install cluster-mass-inversion==0.1.0
-npm install https://github.com/Biglup/cluster-mass-inversion/releases/download/v0.1.0/biglup-cluster-mass-inversion-0.1.0.tgz
+npm install @biglup/cluster-mass-inversion@0.1.0
 ```
 
 PyPI 提供適用於 Linux x86_64 與 macOS arm64 的 CPython 3.11、3.12、3.13 wheel 檔。其他平台可使用 C11 編譯器和 Python 開發標頭檔從原始碼編譯。
 
-[Rust 1.85](bindings/rust/README.md) 繫結尚未發布至 crates.io，[Julia 1.10](bindings/julia/README.md) 繫結也尚未收錄於 Julia General，請[從原始碼安裝](bindings/README.md)。兩者皆可準備輸入資料、進行前向預測、計算球內質量與宇宙學距離。後驗取樣請使用 Python 或 TypeScript。
+[Rust 1.85](bindings/rust/README.md) 繫結可從 [crates.io](https://crates.io/crates/cluster-mass-inversion/0.1.0) 安裝。[Julia 1.10](bindings/julia/README.md) 繫結可依[安裝說明](bindings/README.md) 從已簽署的版本標籤安裝。兩者皆可準備輸入資料、進行前向預測、計算球內質量與宇宙學距離。後驗取樣請使用 Python 或 TypeScript。

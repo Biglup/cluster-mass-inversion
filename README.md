@@ -71,16 +71,16 @@ The [C example](examples/predict.c) predicts an escape amplitude of **629.627 km
 
 ## Language bindings
 
-The [0.1.0 research release](https://github.com/Biglup/cluster-mass-inversion/releases/tag/v0.1.0) includes archives for all four bindings. Install [Python](bindings/python/README.md) from PyPI or [TypeScript](bindings/typescript/README.md) from the GitHub tarball. Publication to the npm registry is pending.
+The [0.1.0 research release](https://github.com/Biglup/cluster-mass-inversion/releases/tag/v0.1.0) includes archives for all four bindings. Install [Python](bindings/python/README.md) from PyPI or [TypeScript](bindings/typescript/README.md) from [npm](https://www.npmjs.com/package/@biglup/cluster-mass-inversion).
 
 ```sh
 python3 -m pip install cluster-mass-inversion==0.1.0
-npm install https://github.com/Biglup/cluster-mass-inversion/releases/download/v0.1.0/biglup-cluster-mass-inversion-0.1.0.tgz
+npm install @biglup/cluster-mass-inversion@0.1.0
 ```
 
 PyPI provides CPython 3.11, 3.12 and 3.13 wheels for Linux x86_64 and macOS arm64. Other platforms can build the source archive with a C11 compiler and Python development headers. Try the two-bin prediction in [Python](bindings/python/examples/predict.py) or [Node](bindings/typescript/examples/predict.mjs).
 
-The [Rust 1.85](bindings/rust/README.md) and [Julia 1.10](bindings/julia/README.md) bindings support profile preparation, forward prediction, spherical masses and distances. [Install from source](bindings/README.md) while publication to crates.io and Julia General is pending. Use Python or TypeScript for posterior sampling.
+The [Rust 1.85](bindings/rust/README.md) and [Julia 1.10](bindings/julia/README.md) bindings support profile preparation, forward prediction, spherical masses and distances. Install Rust from [crates.io](https://crates.io/crates/cluster-mass-inversion/0.1.0) and [Julia from the signed tag](bindings/README.md). Use Python or TypeScript for posterior sampling.
 
 <details>
 <summary><b>Python · inspect chains and convergence</b></summary>

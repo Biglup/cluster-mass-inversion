@@ -6,7 +6,7 @@ Run the C11 radial mass solver in Node or a modern browser. The ESM package embe
 
 ## Install from npm
 
-Use Node 18 or later. If version 0.1.0 is available on npm, run the following command in your application.
+Use Node 18 or later. Run this command in your application directory.
 
 ```sh
 npm install @biglup/cluster-mass-inversion@0.1.0
